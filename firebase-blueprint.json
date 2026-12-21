@@ -1,0 +1,114 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private profile document for an authenticated BioHub / iamSea AI user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User full name or display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email address (PII).",
+          "minLength": 3,
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "authProvider": {
+          "type": "string",
+          "description": "Sign-in provider used when creating the account.",
+          "enum": ["google", "password"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "email", "authProvider", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "Admin Record",
+      "description": "Trusted admin allowlist document managed outside the client SDK.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether this user holds admin privileges."
+        }
+      },
+      "required": ["enabled"]
+    },
+    "SiteConfig": {
+      "title": "Site Configuration",
+      "description": "Live editable content and tab visibility settings published from the admin panel.",
+      "type": "object",
+      "properties": {
+        "tabs": {
+          "type": "object",
+          "description": "Visibility toggles for Links, Masterkit, and Website tabs."
+        },
+        "bio": {
+          "type": "object",
+          "description": "Editable BioHub link-in-bio content, socials, links, featured card, and showcase."
+        },
+        "masterkit": {
+          "type": "object",
+          "description": "Editable AI App Security Masterkit hero, offers, and FAQs."
+        },
+        "website": {
+          "type": "object",
+          "description": "Editable Website agency hero, services, portfolio projects, and testimonials."
+        },
+        "footer": {
+          "type": "object",
+          "description": "Editable global footer credits and tagline."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last published update."
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Admin UID that published this update.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": ["tabs", "bio", "masterkit", "website", "footer", "updatedAt", "updatedBy"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents isolated strictly to the owning authenticated user."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Server-managed admin allowlist; read-only to self, never writable from client."
+    },
+    "/siteConfig/{docId}": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Publicly readable live site configuration document (`live`), writable strictly by verified admins."
+    }
+  }
+}

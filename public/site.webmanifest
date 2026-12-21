@@ -1,0 +1,23 @@
+{
+  "name": "BioHub",
+  "short_name": "BioHub",
+  "description": "Your entire digital world. One link. Powered by Cube Tech Enterprises (RC8364737).",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#040406",
+  "theme_color": "#040406",
+  "icons": [
+    {
+      "src": "/assets/brand/biohub-icon-dark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/brand/biohub-icon-light.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

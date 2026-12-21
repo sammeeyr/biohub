@@ -1,0 +1,156 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'travischubie@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 3 &&
+        email.size() <= 160 &&
+        email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'authProvider', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'authProvider', 'createdAt', 'updatedAt']) &&
+        data.uid is string &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 80 &&
+        isValidEmail(data.email) &&
+        data.authProvider in ['google', 'password'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTabsMap(tabs) {
+      return tabs is map &&
+        tabs.keys().hasAll(['bio', 'main', 'website']) &&
+        tabs.keys().hasOnly(['bio', 'main', 'website']) &&
+        tabs.bio is bool &&
+        tabs.main is bool &&
+        tabs.website is bool &&
+        (tabs.bio || tabs.main || tabs.website);
+    }
+
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll(['tabs', 'bio', 'masterkit', 'website', 'footer', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['tabs', 'bio', 'masterkit', 'website', 'footer', 'updatedAt', 'updatedBy']) &&
+        isValidTabsMap(data.tabs) &&
+        data.bio is map &&
+        data.bio.size() <= 20 &&
+        data.bio.links is list &&
+        data.bio.links.size() <= 12 &&
+        data.masterkit is map &&
+        data.masterkit.size() <= 20 &&
+        data.masterkit.offers is list &&
+        data.masterkit.offers.size() <= 6 &&
+        data.masterkit.faqs is list &&
+        data.masterkit.faqs.size() <= 12 &&
+        data.website is map &&
+        data.website.size() <= 20 &&
+        data.website.services is list &&
+        data.website.services.size() <= 9 &&
+        data.website.projects is list &&
+        data.website.projects.size() <= 12 &&
+        data.website.testimonials is list &&
+        data.website.testimonials.size() <= 6 &&
+        data.footer is map &&
+        data.footer.size() <= 10 &&
+        data.updatedAt is timestamp &&
+        data.updatedBy is string &&
+        isValidId(data.updatedBy) &&
+        data.updatedBy == request.auth.uid;
+    }
+
+    // Strictly private user profile collection (PII isolated to owner only; list forbidden)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().authProvider == existing().authProvider &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // Read-only admin allowlist (never writable from clients)
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isSignedIn() && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+
+    // Live site configuration: public read on `live` doc only, admin-only write
+    match /siteConfig/{docId} {
+      allow get: if isValidId(docId) && docId == 'live';
+      allow list: if false;
+
+      allow create: if isValidId(docId) &&
+        docId == 'live' &&
+        isAdmin() &&
+        isValidSiteConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(docId) &&
+        docId == 'live' &&
+        isAdmin() &&
+        isValidSiteConfig(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['tabs', 'bio', 'masterkit', 'website', 'footer', 'updatedAt', 'updatedBy']);
+
+      allow delete: if false;
+    }
+  }
+}

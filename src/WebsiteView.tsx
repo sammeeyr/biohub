@@ -19,6 +19,7 @@ import {
   Workflow,
   Clock
 } from 'lucide-react';
+import { SiteConfig } from './siteConfig';
 
 function Reveal({
   children,
@@ -101,132 +102,33 @@ function CountUp({
   );
 }
 
-type ProjectCategory = 'All' | 'SaaS & OS' | 'Web Apps';
+type ProjectFilter = 'All' | 'SaaS & OS' | 'Web Apps';
 
-interface ProjectItem {
-  title: string;
-  category: Exclude<ProjectCategory, 'All'>;
-  tag: string;
-  summary: string;
-  outcome: string;
-  stack: string[];
-  url: string;
-  domain: string;
-  image: string;
-  imageAlt: string;
-}
+const SERVICE_ICONS = [Code, Workflow, Globe, Layers, Smartphone, Shield];
 
 export default function WebsiteView({
+  config,
   onOpenMasterkit,
   onOpenBooking
 }: {
+  config: SiteConfig['website'];
   onOpenMasterkit: () => void;
   onOpenBooking: () => void;
 }) {
-  const [category, setCategory] = useState<ProjectCategory>('All');
+  const [category, setCategory] = useState<ProjectFilter>('All');
   const [budget, setBudget] = useState('$500 – $1,500');
   const [inquirySubmitted, setInquirySubmitted] = useState(false);
 
-  const services = [
-    {
-      icon: <Code className="w-5 h-5 text-[#ff3b3b]" />,
-      title: 'Web Design & Development',
-      desc: 'Fast, mobile-first websites and web apps built to turn visitors into qualified leads and paying customers.'
-    },
-    {
-      icon: <Workflow className="w-5 h-5 text-[#ff3b3b]" />,
-      title: 'AI Automation & Workflows',
-      desc: 'WhatsApp bots, CRM pipelines, lead qualification, and internal automations that save hours every week.'
-    },
-    {
-      icon: <Globe className="w-5 h-5 text-[#ff3b3b]" />,
-      title: 'E-Commerce & Payments',
-      desc: 'Conversion-focused online stores with verified Paystack & Flutterwave webhooks, digital delivery, and order tracking.'
-    },
-    {
-      icon: <Layers className="w-5 h-5 text-[#ff3b3b]" />,
-      title: 'UI/UX Design Systems',
-      desc: 'Clean, modern interfaces and reusable Figma-to-code component libraries tailored for startups and growing brands.'
-    },
-    {
-      icon: <Smartphone className="w-5 h-5 text-[#ff3b3b]" />,
-      title: 'PWAs & Mobile Experiences',
-      desc: 'App-like progressive web apps engineered to load fast and stay responsive on real-world mobile networks.'
-    },
-    {
-      icon: <Shield className="w-5 h-5 text-[#ff3b3b]" />,
-      title: 'Security Audits & Speed SEO',
-      desc: 'Hardened auth, database rules, technical SEO, and performance tuning so your site ranks and stays safe.'
-    }
-  ];
+  const services = config.services.map((service, idx) => {
+    const Icon = SERVICE_ICONS[idx % SERVICE_ICONS.length];
+    return {
+      icon: <Icon className="w-5 h-5 text-[#ff3b3b]" />,
+      title: service.title,
+      desc: service.desc
+    };
+  });
 
-  const projects: ProjectItem[] = [
-    {
-      title: 'eComCRM',
-      category: 'SaaS & OS',
-      tag: 'E-Commerce OS',
-      summary:
-        'Cash-on-Delivery operating system for high-growth merchants combining automated WhatsApp order verification, multi-warehouse stock sync, 1-click rider dispatch manifests, and delivered ROAS tracking.',
-      outcome: 'Official Meta WhatsApp API',
-      stack: ['WhatsApp API', 'Multi-Hub Sync', 'COD Verification'],
-      url: 'https://ecomcrm.com.ng/home',
-      domain: 'ecomcrm.com.ng/home',
-      image: '/assets/portfolio/ecomcrm.png',
-      imageAlt: 'Snapshot of eComCRM homepage showing Cash-on-Delivery operating system'
-    },
-    {
-      title: 'CT RealtyOS',
-      category: 'SaaS & OS',
-      tag: 'Real Estate OS',
-      summary:
-        'Enterprise real estate operating system unifying property inventory, AI CRM, automated lead-to-close pipelines, client portals, and broker commission tracking in one platform.',
-      outcome: 'All-in-one brokerage command center',
-      stack: ['AI CRM', 'Property Inventory', 'Sales Pipeline'],
-      url: 'https://realtyos-swart.vercel.app',
-      domain: 'realtyos-swart.vercel.app',
-      image: '/assets/portfolio/realtyos.png',
-      imageAlt: 'Snapshot of CT RealtyOS homepage for real estate developers and brokers'
-    },
-    {
-      title: 'MedSpaOS™',
-      category: 'SaaS & OS',
-      tag: 'Healthcare SaaS',
-      summary:
-        'AI-powered operating system for aesthetic clinics and medical spas featuring EMR & 500+ consent forms, WhatsApp consultation triage, self-service online booking, and multi-location governance.',
-      outcome: 'HIPAA & NDPR compliant',
-      stack: ['EMR & E-Records', 'WhatsApp Concierge', 'Online Booking'],
-      url: 'https://medspaos-ng.vercel.app',
-      domain: 'medspaos-ng.vercel.app',
-      image: '/assets/portfolio/medspaos.png',
-      imageAlt: 'Snapshot of MedSpaOS medical spa software homepage and client portal'
-    },
-    {
-      title: 'Cube Tech Consults (RecruitByCT)',
-      category: 'Web Apps',
-      tag: 'Recruitment & ATS',
-      summary:
-        'Full-stack recruitment platform and white-label career page builder connecting vetted Nigerian and remote talent with employers, complete with applicant tracking and client portals.',
-      outcome: 'Live Career Page Studio',
-      stack: ['Recruiter ATS', 'Career Studio', 'Client Portal'],
-      url: 'https://recruitbyct.vercel.app',
-      domain: 'recruitbyct.vercel.app',
-      image: '/assets/portfolio/recruitbyct.png',
-      imageAlt: 'Snapshot of Cube Tech Consults recruitment and live career page studio'
-    },
-    {
-      title: 'iamSea AI LinkHub',
-      category: 'Web Apps',
-      tag: 'Creator & Brand Hub',
-      summary:
-        'Conversion-focused link-in-bio, interactive AI App Security self-audit, and agency website brought together in a single fast, animated obsidian-and-crimson hub.',
-      outcome: 'Links · Masterkit · Website',
-      stack: ['React & Vite', 'Interactive Audit', 'Responsive UI'],
-      url: 'https://linkhub-iamsea-iota.vercel.app/',
-      domain: 'linkhub-iamsea-iota.vercel.app',
-      image: '/assets/portfolio/linkhub.png',
-      imageAlt: 'Snapshot of iamSea AI LinkHub link-in-bio homepage'
-    }
-  ];
+  const projects = config.projects;
 
   const filteredProjects =
     category === 'All' ? projects : projects.filter(p => p.category === category);
@@ -254,28 +156,9 @@ export default function WebsiteView({
     }
   ];
 
-  const testimonials = [
-    {
-      quote:
-        'Samuel rebuilt our landing page and automated our WhatsApp follow-ups. Inquiries doubled within the first month and everything runs cleanly on mobile.',
-      author: 'Chinedu O.',
-      role: 'Founder, Retail Brand · Abuja'
-    },
-    {
-      quote:
-        'Most developers ship fast and leave security for later. Working with iamSea AI meant our Paystack flow and user accounts were locked down before day one.',
-      author: 'Amina B.',
-      role: 'Product Lead · Lagos'
-    },
-    {
-      quote:
-        'Clear communication, sharp design instincts, and zero guesswork. He turned our rough idea into a live platform ahead of schedule.',
-      author: 'David K.',
-      role: 'Operations Manager · Remote'
-    }
-  ];
+  const testimonials = config.testimonials;
 
-  const categories: ProjectCategory[] = ['All', 'SaaS & OS', 'Web Apps'];
+  const categories: ProjectFilter[] = ['All', 'SaaS & OS', 'Web Apps'];
   const budgets = ['Under $500', '$500 – $1,500', '$1,500 – $3,500', '$3,500+'];
 
   const scrollToContact = () => {
@@ -294,22 +177,22 @@ export default function WebsiteView({
               style={{ '--delay': '30ms' } as React.CSSProperties}
             >
               <span className="w-2 h-2 rounded-full bg-[#22c55e] shadow-[0_0_8px_#22c55e]" />
-              <span>Available for select projects · Abuja &amp; Worldwide</span>
+              <span>{config.availability}</span>
             </div>
 
             <h1
               className="bio-stagger font-['Space_Grotesk'] italic font-bold text-4xl sm:text-5xl lg:text-[56px] leading-[1.05] tracking-[-1.5px] text-white"
               style={{ '--delay': '90ms' } as React.CSSProperties}
             >
-              Websites, Apps &amp; AI Systems Built to{' '}
-              <span className="text-[#ff1717]">Convert.</span>
+              {config.headline}{' '}
+              <span className="text-[#ff1717]">{config.headlineAccent}</span>
             </h1>
 
             <p
               className="bio-stagger text-base sm:text-lg text-[#b8b8c2] max-w-[600px] leading-relaxed"
               style={{ '--delay': '150ms' } as React.CSSProperties}
             >
-              I&apos;m <strong className="text-white font-semibold">Samuel Emmanuel</strong> (iamSea AI), founder of Cube Tech Enterprises. I help startups and growing businesses design, build, automate, and secure high-performing digital products.
+              {config.intro}
             </p>
 
             <div
@@ -378,7 +261,7 @@ export default function WebsiteView({
               />
               <div className="relative rounded-3xl overflow-hidden border border-white/[0.12] bg-[#0b0b0e] shadow-[0_24px_60px_rgba(0,0,0,0.8)] aspect-[4/5]">
                 <img
-                  src="/assets/aistudio/file_0000000066f881f49644b20336bdae43_ba37daab.png"
+                  src={config.posterUrl}
                   alt="Samuel Emmanuel — iamSea AI"
                   className="w-full h-full object-cover"
                 />

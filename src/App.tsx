@@ -15,11 +15,27 @@ import {
   ChevronDown,
   X,
   Check,
-  Coffee,
   ChevronRight,
-  Briefcase
+  Link2,
+  ShoppingBag,
+  CalendarCheck,
+  TrendingUp,
+  Users,
+  Globe,
+  Share2,
+  User as UserIcon
 } from 'lucide-react';
+import { User, onAuthStateChanged } from 'firebase/auth';
 import WebsiteView from './WebsiteView';
+import AuthView, { AuthMode } from './AuthView';
+import AdminPanel from './AdminPanel';
+import { auth } from './firebase';
+import { useSiteConfig } from './useSiteConfig';
+import { BioLinkItem, TabKey } from './siteConfig';
+import {
+  BioHubIcon,
+  BioHubWordmark
+} from './BioHubLogo';
 
 function Reveal({
   children,
@@ -146,7 +162,95 @@ function BrandWordmark({ size = 'md' }: { size?: 'md' | 'lg' }) {
 
 export default function App() {
   // Active view: 'bio' (Links), 'main' (Masterkit), or 'website' (Website)
-  const [activeView, setActiveView] = useState<'bio' | 'main' | 'website'>('bio');
+  const [activeView, setActiveView] = useState<TabKey>('bio');
+
+  // Hidden Auth View state (null = hidden; opened via contextual button links or #login/#signup/#reset/#account)
+  const [authView, setAuthView] = useState<AuthMode | null>(null);
+  // Hidden Admin Panel state (opened via #admin/#dashboard or Account view when signed in as verified admin)
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+
+  const { config, hasLiveDoc, lastSyncedAt, isAdmin, publishConfig } = useSiteConfig(
+    user,
+    authReady
+  );
+
+  const enabledTabs = (['bio', 'main', 'website'] as TabKey[]).filter(t => config.tabs[t]);
+  const tabLabels: Record<TabKey, string> = {
+    bio: 'Links',
+    main: 'Masterkit',
+    website: 'Website'
+  };
+
+  useEffect(() => {
+    if (enabledTabs.length > 0 && !enabledTabs.includes(activeView)) {
+      setActiveView(enabledTabs[0]);
+    }
+  }, [enabledTabs, activeView]);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, currentUser => {
+      setUser(currentUser);
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    const syncFromHash = () => {
+      const hash = window.location.hash.toLowerCase();
+      if (hash === '#admin' || hash === '#dashboard') {
+        setAuthView(null);
+        setAdminOpen(true);
+      } else if (hash === '#login' || hash === '#account') {
+        setAdminOpen(false);
+        setAuthView('login');
+      } else if (hash === '#signup') {
+        setAdminOpen(false);
+        setAuthView('signup');
+      } else if (hash === '#reset') {
+        setAdminOpen(false);
+        setAuthView('reset');
+      }
+    };
+    syncFromHash();
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, []);
+
+  const openAuth = (mode: AuthMode = 'login') => {
+    setAdminOpen(false);
+    setAuthView(mode);
+    if (window.location.hash !== `#${mode}`) {
+      window.history.replaceState(null, '', `#${mode}`);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openAdmin = () => {
+    setAuthView(null);
+    setAdminOpen(true);
+    if (window.location.hash !== '#admin') {
+      window.history.replaceState(null, '', '#admin');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const closeOverlay = () => {
+    setAuthView(null);
+    setAdminOpen(false);
+    if (
+      ['#login', '#signup', '#reset', '#account', '#admin', '#dashboard'].includes(
+        window.location.hash.toLowerCase()
+      )
+    ) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const closeAuth = closeOverlay;
 
   // Security Score Calculator State (10 items)
   const [ticked, setTicked] = useState<Record<number, boolean>>({});
@@ -161,11 +265,25 @@ export default function App() {
   // Modal Form State
   const [bookingSubmitted, setBookingSubmitted] = useState(false);
 
+  // Share button feedback
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const handleShareBio = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    }
+  };
+
   // Scroll progress bar (Masterkit & Website views)
   const [scrollProgress, setScrollProgress] = useState(0);
 
   useEffect(() => {
-    if (activeView === 'bio') {
+    if (activeView === 'bio' || authView !== null || adminOpen) {
       setScrollProgress(0);
       return;
     }
@@ -181,7 +299,7 @@ export default function App() {
       window.removeEventListener('scroll', updateProgress);
       window.removeEventListener('resize', updateProgress);
     };
-  }, [activeView]);
+  }, [activeView, authView, adminOpen]);
 
   const toggleItem = (index: number) => {
     setTicked(prev => ({
@@ -191,6 +309,8 @@ export default function App() {
   };
 
   const navigateToMainSection = (sectionId?: string) => {
+    if (!config.tabs.main) return;
+    closeOverlay();
     setActiveView('main');
     if (sectionId) {
       setTimeout(() => {
@@ -246,86 +366,79 @@ export default function App() {
     verdictText = 'Start with the incident playbook, then rebuild from the basics. Tap statements above as they become true.';
   }
 
-  const faqs = [
-    {
-      q: 'Do I need to know how to code?',
-      a: 'No. The guide explains each idea in plain English, gives a 60-second test for every hole, and the prompts let your AI tool do the technical work while you verify.'
-    },
-    {
-      q: 'Which tools and stacks does it cover?',
-      a: 'The method works with any AI builder, such as Lovable, Bolt, Replit, Cursor and Claude. Code templates cover Next.js, Supabase, Firebase and Express, with Paystack and Flutterwave payment flows.'
-    },
-    {
-      q: 'What do I receive?',
-      a: 'The guide as a document you can read online or download as PDF, plus a zip of code, checklists, prompts and rules files. Everything is delivered instantly.'
-    },
-    {
-      q: 'Is this a penetration test?',
-      a: 'No. It is a structured self-audit and fix guide. It makes your app much harder to attack and faster to repair, but it is not a certificate or a guarantee.'
-    },
-    {
-      q: 'Is the Crash Course really for beginners?',
-      a: 'Yes. It starts with accounts and a first deploy, then builds six projects, from a link-in-bio page to payments in test mode and a safe AI assistant. Each has exercises and tasks.'
-    },
-    {
-      q: 'How do updates work?',
-      a: 'You get lifetime access to all future security updates and prompt additions as AI tooling evolves.'
-    }
-  ];
+  const faqs = config.masterkit.faqs;
 
-  const connectLinks = [
-    {
-      icon: <Shield className="w-[18px] h-[18px] text-[#ff3b3b]" />,
-      title: 'App Security Masterkit',
-      subtitle: '58 checks, working code & prompts',
-      featured: true,
-      action: () => navigateToMainSection('offers')
-    },
-    {
-      icon: <Briefcase className="w-[18px] h-[18px] text-white/90" />,
-      title: 'Websites & Services',
-      subtitle: 'Work, process & project quotes',
-      action: () => {
-        setActiveView('website');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+  const getBioLinkIcon = (item: BioLinkItem) => {
+    if (item.targetType === 'modal') {
+      return <CalendarCheck className="w-[17px] h-[17px] text-white" />;
+    }
+    if (item.targetType === 'tab') {
+      return <Globe className="w-[17px] h-[17px] text-white" />;
+    }
+    if (item.targetType === 'url') {
+      if (item.targetValue.toLowerCase().includes('github')) {
+        return <GitHubIcon className="w-[16px] h-[16px] text-white" />;
       }
-    },
-    {
-      icon: <Code className="w-[18px] h-[18px] text-white/90" />,
-      title: 'Vibe Coding Crash Course',
-      subtitle: '6 hands-on beginner projects',
-      url: 'https://selar.com',
-      external: true
-    },
-    {
-      icon: <CheckCircle className="w-[18px] h-[18px] text-white/90" />,
-      title: '5-Minute Security Check',
-      subtitle: 'See if your app leaks user data',
-      action: () => navigateToMainSection('score')
-    },
-    {
-      icon: <Coffee className="w-[18px] h-[18px] text-white/90" />,
-      title: 'Book a 1-on-1 Review',
-      subtitle: 'Private walkthrough of your app',
-      action: () => {
-        setModalTitle('Book a 1-on-1 Review');
-        setBookingSubmitted(false);
-        setModalOpen(true);
+      return <ShoppingBag className="w-[17px] h-[17px] text-white" />;
+    }
+    if (item.targetValue.toLowerCase() === 'score') {
+      return <CheckCircle className="w-[17px] h-[17px] text-white" />;
+    }
+    return <Shield className="w-[17px] h-[17px] text-white" />;
+  };
+
+  const handleBioLinkClick = (item: BioLinkItem) => {
+    if (item.targetType === 'url') {
+      if (item.targetValue) {
+        window.open(item.targetValue, '_blank', 'noopener,noreferrer');
       }
+      return;
+    }
+    if (item.targetType === 'modal') {
+      setModalTitle(item.targetValue || item.title);
+      setBookingSubmitted(false);
+      setModalOpen(true);
+      return;
+    }
+    if (item.targetType === 'tab') {
+      const target = item.targetValue as TabKey;
+      if (['bio', 'main', 'website'].includes(target) && config.tabs[target]) {
+        closeOverlay();
+        setActiveView(target);
+      }
+      return;
+    }
+    navigateToMainSection(item.targetValue || undefined);
+  };
+
+  const roleParts = config.bio.roles
+    .split(/[·•|]/)
+    .map(part => part.trim())
+    .filter(Boolean);
+
+  const activeTabIndex = Math.max(0, enabledTabs.indexOf(activeView));
+  const overlayActive = authView !== null || adminOpen;
+
+  const capabilityTiles = [
+    {
+      icon: <Link2 className="w-6 h-6 text-[#ffcc00]" />,
+      label: 'Share Links'
     },
     {
-      icon: <WhatsAppIcon className="w-[18px] h-[18px] text-white/90" />,
-      title: 'WhatsApp',
-      subtitle: 'Direct chat & updates',
-      url: 'https://wa.me/2348071472213',
-      external: true
+      icon: <ShoppingBag className="w-6 h-6 text-white" />,
+      label: 'Sell Products'
     },
     {
-      icon: <GitHubIcon className="w-[18px] h-[18px] text-white/90" />,
-      title: 'GitHub',
-      subtitle: 'github.com/sammeeyr',
-      url: 'https://github.com/sammeeyr',
-      external: true
+      icon: <CalendarCheck className="w-6 h-6 text-white" />,
+      label: 'Book Services'
+    },
+    {
+      icon: <TrendingUp className="w-6 h-6 text-[#ff3b3b]" />,
+      label: 'Track Growth'
+    },
+    {
+      icon: <Users className="w-6 h-6 text-[#ffcc00]" />,
+      label: 'Grow Audience'
     }
   ];
 
@@ -337,10 +450,10 @@ export default function App() {
         <div className="absolute inset-0 bg-[linear-gradient(160deg,#040406_0%,#090609_48%,#05070e_100%)]" />
         {/* Drifting crimson glow */}
         <div className="bio-mesh-a absolute -top-28 -left-24 w-[560px] h-[560px] rounded-full bg-[radial-gradient(circle,rgba(255,23,23,0.28)_0%,rgba(140,8,18,0.12)_45%,transparent_72%)] blur-3xl" />
-        {/* Drifting cobalt chip glow */}
-        <div className="bio-mesh-b absolute top-1/4 -right-32 w-[520px] h-[520px] rounded-full bg-[radial-gradient(circle,rgba(37,99,235,0.22)_0%,rgba(29,78,216,0.08)_48%,transparent_74%)] blur-3xl" />
+        {/* Drifting warm amber glow on BioHub */}
+        <div className="bio-mesh-b absolute top-1/4 -right-32 w-[520px] h-[520px] rounded-full bg-[radial-gradient(circle,rgba(255,204,0,0.16)_0%,rgba(255,23,23,0.12)_48%,transparent_74%)] blur-3xl" />
         {/* Drifting deep ember glow */}
-        <div className="bio-mesh-c absolute -bottom-32 left-1/3 w-[540px] h-[540px] rounded-full bg-[radial-gradient(circle,rgba(190,18,60,0.18)_0%,rgba(10,10,16,0)_72%)] blur-3xl" />
+        <div className="bio-mesh-c absolute -bottom-32 left-1/3 w-[540px] h-[540px] rounded-full bg-[radial-gradient(circle,rgba(229,9,20,0.18)_0%,rgba(10,10,16,0)_72%)] blur-3xl" />
         {/* Architectural grid masked with radial vignette */}
         <div className="bio-grid absolute inset-0" />
         {/* Subtle tactile grain */}
@@ -348,74 +461,69 @@ export default function App() {
       </div>
 
       {/* Minimal Header with Sliding Morph Switcher */}
-      <header className="sticky top-0 z-50 bg-[#040406]/70 backdrop-blur-xl border-b border-white/[0.06]">
+      <header className="sticky top-0 z-50 bg-[#040406]/75 backdrop-blur-xl border-b border-white/[0.06]">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <button
             type="button"
             className="flex items-center cursor-pointer focus:outline-none active:scale-95 transition-transform"
-            onClick={() => setActiveView('bio')}
-            aria-label="iamSea AI home"
+            onClick={() => {
+              closeOverlay();
+              setActiveView(enabledTabs[0] ?? 'bio');
+            }}
+            aria-label="BioHub home"
           >
-            <BrandWordmark />
+            {activeView === 'bio' || overlayActive ? (
+              <BioHubWordmark size="sm" withIcon />
+            ) : (
+              <BrandWordmark />
+            )}
           </button>
 
-          {/* Shared Sliding Pill Switcher */}
-          <nav
-            aria-label="View switcher"
-            className="relative grid grid-cols-3 items-center bg-white/[0.05] p-1 rounded-full border border-white/[0.09] w-[248px] sm:w-[296px]"
-          >
-            <span
-              aria-hidden="true"
-              className={`absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] rounded-full bg-[#ff1717] shadow-[0_0_20px_rgba(255,23,23,0.45)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                activeView === 'main'
-                  ? 'translate-x-full'
-                  : activeView === 'website'
-                  ? 'translate-x-[200%]'
-                  : 'translate-x-0'
-              }`}
-            />
-            <button
-              type="button"
-              onClick={() => {
-                setActiveView('bio');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+          {/* Dynamic Sliding Pill Switcher */}
+          {enabledTabs.length > 1 && (
+            <nav
+              aria-label="View switcher"
+              style={{
+                gridTemplateColumns: `repeat(${enabledTabs.length}, minmax(0, 1fr))`
               }}
-              aria-current={activeView === 'bio' ? 'page' : undefined}
-              className={`relative z-10 py-1.5 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                activeView === 'bio' ? 'text-white' : 'text-[#a8a8b3] hover:text-white'
+              className={`relative grid items-center bg-white/[0.05] p-1 rounded-full border border-white/[0.09] ${
+                enabledTabs.length === 2
+                  ? 'w-[186px] sm:w-[216px]'
+                  : 'w-[248px] sm:w-[296px]'
               }`}
             >
-              Links
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveView('main');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              aria-current={activeView === 'main' ? 'page' : undefined}
-              className={`relative z-10 py-1.5 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                activeView === 'main' ? 'text-white' : 'text-[#a8a8b3] hover:text-white'
-              }`}
-            >
-              Masterkit
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveView('website');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              aria-current={activeView === 'website' ? 'page' : undefined}
-              className={`relative z-10 py-1.5 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                activeView === 'website' ? 'text-white' : 'text-[#a8a8b3] hover:text-white'
-              }`}
-            >
-              Website
-            </button>
-          </nav>
+              <span
+                aria-hidden="true"
+                style={{
+                  width: `calc((100% - 8px) / ${enabledTabs.length})`,
+                  transform: `translateX(${activeTabIndex * 100}%)`
+                }}
+                className={`absolute top-1 bottom-1 left-1 rounded-full bg-[#ff1717] shadow-[0_0_20px_rgba(255,23,23,0.45)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  overlayActive ? 'opacity-0 scale-90' : 'opacity-100 scale-100'
+                }`}
+              />
+              {enabledTabs.map(tabKey => (
+                <button
+                  key={tabKey}
+                  type="button"
+                  onClick={() => {
+                    closeOverlay();
+                    setActiveView(tabKey);
+                  }}
+                  aria-current={!overlayActive && activeView === tabKey ? 'page' : undefined}
+                  className={`relative z-10 py-1.5 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                    !overlayActive && activeView === tabKey
+                      ? 'text-white'
+                      : 'text-[#a8a8b3] hover:text-white'
+                  }`}
+                >
+                  {tabLabels[tabKey]}
+                </button>
+              ))}
+            </nav>
+          )}
         </div>
-        {activeView !== 'bio' && (
+        {!overlayActive && activeView !== 'bio' && (
           <div
             aria-hidden="true"
             className="absolute bottom-0 left-0 right-0 h-[2px] bg-white/[0.04] pointer-events-none"
@@ -430,149 +538,368 @@ export default function App() {
 
       {/* Main Container */}
       <main className="relative z-10 flex-1">
-        {activeView === 'bio' ? (
+        {adminOpen ? (
+          <AdminPanel
+            config={config}
+            hasLiveDoc={hasLiveDoc}
+            lastSyncedAt={lastSyncedAt}
+            user={user}
+            authReady={authReady}
+            isAdmin={isAdmin}
+            onPublish={publishConfig}
+            onOpenAuth={openAuth}
+            onClose={closeOverlay}
+          />
+        ) : authView !== null ? (
+          <AuthView
+            key={authView}
+            initialMode={authView}
+            user={user}
+            authReady={authReady}
+            isAdmin={isAdmin}
+            onOpenAdmin={openAdmin}
+            onBack={closeAuth}
+            onNavigateTab={tab => {
+              closeOverlay();
+              setActiveView(config.tabs[tab] ? tab : enabledTabs[0] ?? 'bio');
+            }}
+          />
+        ) : activeView === 'bio' ? (
           /* =======================================================
-           * LINK IN BIO
+           * BIOHUB — LINK IN BIO REDESIGN
            * ======================================================= */
-          <div
-            key="bio"
-            className="min-h-[calc(100vh-11rem)] py-12 sm:py-16 px-4 sm:px-6 flex items-center justify-center animate-view-morph"
-          >
-            <div className="w-full max-w-[420px] mx-auto">
-              {/* Clean Profile Identity */}
-              <div className="text-center mb-8">
-                {/* Avatar with Organic Morphing Aura */}
-                <div className="bio-avatar-in relative inline-flex items-center justify-center mb-5">
+          <div key="bio" className="relative animate-view-morph">
+            <div
+              aria-hidden="true"
+              className="biohub-arc-glow pointer-events-none absolute inset-x-0 top-0 h-[640px]"
+            />
+
+            <section className="relative z-10 max-w-[1120px] mx-auto px-4 sm:px-6 pt-8 pb-16 sm:pt-12 sm:pb-20 lg:py-20">
+              <div
+                className={`grid grid-cols-1 gap-12 lg:gap-10 items-center ${
+                  config.bio.showcase.visible ? 'lg:grid-cols-12' : 'place-items-center'
+                }`}
+              >
+                {/* Left Brand Showcase (Desktop first, Mobile below the live BioHub card) */}
+                {config.bio.showcase.visible && (
+                <div className="order-2 lg:order-1 lg:col-span-7 flex flex-col items-center lg:items-start text-center lg:text-left gap-6">
+                  {/* Hero BioHub Lockup: Swoosh Wordmark | B-Chain Mark */}
                   <div
-                    aria-hidden="true"
-                    className="avatar-morph-halo absolute -inset-2.5 bg-[conic-gradient(from_140deg,#ff1717,rgba(37,99,235,0.85),#ff3b3b,rgba(255,23,23,0.15),#ff1717)] opacity-75 blur-[6px]"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="avatar-morph-halo absolute -inset-[3px] bg-[conic-gradient(from_140deg,#ff1717,#2563eb,#ff1717)] opacity-90"
-                  />
-                  <div className="relative w-24 h-24 sm:w-[104px] sm:h-[104px] rounded-full overflow-hidden bg-[#0a0a0c] ring-2 ring-[#040406] shadow-2xl">
-                    <img
-                      src="/assets/aistudio/Snapchat-1677359365_50e8c967.jpg"
-                      alt="Samuel Emmanuel"
-                      className="w-full h-full object-cover object-[50%_22%] scale-[1.5] origin-[10%_45%]"
+                    className="bio-stagger flex items-center gap-4 sm:gap-6 pt-1"
+                    style={{ '--delay': '95ms' } as React.CSSProperties}
+                  >
+                    <BioHubWordmark size="xl" withSwoosh />
+                    <span className="h-12 sm:h-16 w-px bg-white/25" aria-hidden="true" />
+                    <BioHubIcon
+                      variant="color"
+                      className="w-12 h-12 sm:w-16 sm:h-16 lg:w-[74px] lg:h-[74px] shrink-0 drop-shadow-[0_0_24px_rgba(255,23,23,0.4)]"
                     />
                   </div>
-                </div>
 
-                <h1
-                  className="bio-stagger flex justify-center"
-                  style={{ '--delay': '70ms' } as React.CSSProperties}
-                >
-                  <BrandWordmark size="lg" />
-                </h1>
+                  {/* Tagline */}
+                  <div
+                    className="bio-stagger space-y-2"
+                    style={{ '--delay': '145ms' } as React.CSSProperties}
+                  >
+                    <p className="text-xl sm:text-2xl lg:text-[28px] font-medium tracking-tight text-white">
+                      {config.bio.showcase.taglineLead}{' '}
+                      <span className="font-['Space_Grotesk'] italic font-bold text-[#ffcc00]">
+                        {config.bio.showcase.taglineAccent}
+                      </span>
+                    </p>
+                    <div
+                      aria-hidden="true"
+                      className="mx-auto lg:mx-0 h-[3px] w-36 rounded-full bg-gradient-to-r from-[#ff1717] via-[#ffcc00] to-transparent"
+                    />
+                  </div>
 
-                <p
-                  className="bio-stagger mt-2 text-xs font-medium tracking-[0.14em] uppercase text-[#a8a8b3]"
-                  style={{ '--delay': '120ms' } as React.CSSProperties}
-                >
-                  Samuel Emmanuel
-                </p>
-
-                <p
-                  className="bio-stagger mt-3 text-sm sm:text-[15px] text-[#d4d4dc] leading-relaxed"
-                  style={{ '--delay': '170ms' } as React.CSSProperties}
-                >
-                  Build with AI. Ship safely. Abuja.
-                </p>
-
-                {/* Social Icon Row */}
-                <div
-                  className="bio-stagger flex items-center justify-center gap-3 mt-6"
-                  style={{ '--delay': '220ms' } as React.CSSProperties}
-                >
-                  <a
-                    href="https://www.tiktok.com/@iamsaea"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="TikTok"
-                    title="TikTok"
-                    className="p-2.5 rounded-full bg-white/[0.045] backdrop-blur-md text-white/90 border border-white/[0.1] hover:border-[#ff1717] hover:bg-[#ff1717] hover:text-white hover:shadow-[0_0_20px_rgba(255,23,23,0.45)] hover:-translate-y-0.5 active:scale-95 transition-all"
+                  {/* 5 Capability Tiles from reference */}
+                  <div
+                    className="bio-stagger grid grid-cols-2 sm:grid-cols-5 gap-2.5 sm:gap-3 w-full max-w-[600px] pt-1"
+                    style={{ '--delay': '200ms' } as React.CSSProperties}
                   >
-                    <TikTokIcon className="w-4 h-4" />
-                  </a>
-                  <a
-                    href="https://Instagram.com/iamsaea"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="Instagram"
-                    title="Instagram"
-                    className="p-2.5 rounded-full bg-white/[0.045] backdrop-blur-md text-white/90 border border-white/[0.1] hover:border-[#ff1717] hover:bg-[#ff1717] hover:text-white hover:shadow-[0_0_20px_rgba(255,23,23,0.45)] hover:-translate-y-0.5 active:scale-95 transition-all"
-                  >
-                    <InstagramIcon className="w-4 h-4" />
-                  </a>
-                  <a
-                    href="https://wa.me/2348071472213"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="WhatsApp"
-                    title="WhatsApp"
-                    className="p-2.5 rounded-full bg-white/[0.045] backdrop-blur-md text-white/90 border border-white/[0.1] hover:border-[#ff1717] hover:bg-[#ff1717] hover:text-white hover:shadow-[0_0_20px_rgba(255,23,23,0.45)] hover:-translate-y-0.5 active:scale-95 transition-all"
-                  >
-                    <WhatsAppIcon className="w-4 h-4" />
-                  </a>
-                  <a
-                    href="https://github.com/sammeeyr"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="GitHub"
-                    title="GitHub"
-                    className="p-2.5 rounded-full bg-white/[0.045] backdrop-blur-md text-white/90 border border-white/[0.1] hover:border-[#ff1717] hover:bg-[#ff1717] hover:text-white hover:shadow-[0_0_20px_rgba(255,23,23,0.45)] hover:-translate-y-0.5 active:scale-95 transition-all"
-                  >
-                    <GitHubIcon className="w-4 h-4" />
-                  </a>
-                </div>
-              </div>
-
-              {/* Clean Morphing Link Stack */}
-              <div className="space-y-3">
-                {connectLinks.map((link, index) => (
-                  <button
-                    key={link.title}
-                    type="button"
-                    style={{ '--delay': `${260 + index * 55}ms` } as React.CSSProperties}
-                    onClick={() => {
-                      if (link.action) {
-                        link.action();
-                      } else if (link.external && link.url) {
-                        window.open(link.url, '_blank', 'noopener,noreferrer');
-                      }
-                    }}
-                    className={`bio-stagger link-card-morph w-full group px-4 py-3.5 rounded-2xl backdrop-blur-md border flex items-center justify-between text-left cursor-pointer ${
-                      link.featured
-                        ? 'bg-gradient-to-r from-[#24090c]/90 via-[#160a0d]/85 to-[#0d0d12]/85 border-[#ff1717]/65 shadow-[0_10px_32px_rgba(255,23,23,0.16)] hover:border-[#ff1717] hover:shadow-[0_14px_38px_rgba(255,23,23,0.3)]'
-                        : 'bg-white/[0.04] border-white/[0.09] hover:border-[#ff1717]/60 hover:bg-white/[0.07]'
-                    }`}
-                  >
-                    <div className="flex items-center space-x-3.5 min-w-0 relative z-10">
+                    {capabilityTiles.map(tile => (
                       <div
-                        className={`w-10 h-10 shrink-0 rounded-xl border flex items-center justify-center transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105 group-hover:-rotate-3 ${
-                          link.featured
-                            ? 'bg-[#ff1717]/15 border-[#ff1717]/45'
-                            : 'bg-white/[0.04] border-white/[0.1] group-hover:border-[#ff1717]/45 group-hover:bg-[#ff1717]/10'
-                        }`}
+                        key={tile.label}
+                        className="rounded-2xl bg-[#0b0b0f]/90 border border-white/[0.1] hover:border-[#ff1717]/55 transition-colors px-3 py-4 flex flex-col items-center justify-center gap-2 text-center"
                       >
-                        {link.icon}
+                        {tile.icon}
+                        <span className="text-[11px] font-semibold leading-tight text-white/95">
+                          {tile.label}
+                        </span>
                       </div>
-                      <div className="min-w-0">
-                        <div className="font-['Space_Grotesk'] font-bold text-[15px] text-white leading-snug truncate">
-                          {link.title}
+                    ))}
+                  </div>
+
+                  {/* Primary Action & Brand Pillars */}
+                  <div
+                    className="bio-stagger flex flex-col items-center lg:items-start gap-4 pt-1"
+                    style={{ '--delay': '250ms' } as React.CSSProperties}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => openAuth('signup')}
+                      className="biohub-cta-glow link-card-morph group inline-flex items-center gap-2.5 px-8 py-3.5 rounded-full text-white font-bold text-sm sm:text-base cursor-pointer"
+                    >
+                      <span className="relative z-10">{config.bio.showcase.ctaLabel}</span>
+                      <ArrowRight className="relative z-10 w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                    </button>
+
+                    <div className="flex items-center gap-2.5 text-[11px] sm:text-xs font-semibold tracking-[0.2em] uppercase text-[#d4d4dc]">
+                      <span>Create</span>
+                      <span className="text-[#ffcc00]" aria-hidden="true">·</span>
+                      <span>Connect</span>
+                      <span className="text-[#ffcc00]" aria-hidden="true">·</span>
+                      <span>Convert</span>
+                      <span className="text-[#ffcc00]" aria-hidden="true">·</span>
+                      <span>Grow</span>
+                    </div>
+                  </div>
+                </div>
+                )}
+
+                {/* Right Live Interactive BioHub Phone Card (First on Mobile!) */}
+                <div
+                  className={`order-1 lg:order-2 flex justify-center ${
+                    config.bio.showcase.visible ? 'lg:col-span-5 lg:justify-end' : 'w-full'
+                  }`}
+                >
+                  <div className="relative w-full max-w-[390px]">
+                    {/* Ambient crimson-gold rim glow behind phone */}
+                    <div
+                      aria-hidden="true"
+                      className="glow-pulse absolute -inset-2 rounded-[42px] bg-[conic-gradient(from_160deg,rgba(255,23,23,0.42),rgba(255,204,0,0.22),rgba(255,23,23,0.08),rgba(255,23,23,0.42))] blur-2xl"
+                    />
+
+                    {/* Phone Frame */}
+                    <div className="relative rounded-[36px] bg-gradient-to-b from-[#16161b] via-[#09090c] to-[#060608] p-[1.5px] shadow-[0_28px_72px_rgba(0,0,0,0.85)] ring-1 ring-white/[0.08]">
+                      <div className="rounded-[34.5px] bg-[#070709] px-5 pt-4 pb-5 overflow-hidden relative">
+                        {/* Subtle top crimson sweep inside card */}
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-72 h-44 rounded-full bg-[radial-gradient(circle,rgba(255,23,23,0.26)_0%,rgba(255,204,0,0.08)_45%,transparent_72%)] blur-2xl"
+                        />
+
+                        {/* Mini BioHub Navbar */}
+                        <div className="relative z-10 flex items-center justify-between gap-2 mb-5">
+                          <BioHubWordmark size="xs" withIcon />
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openAuth('login')}
+                              aria-label={user ? 'Open account' : 'Sign in'}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white/[0.05] border border-white/[0.1] hover:border-[#ff1717]/60 text-[11px] font-medium text-[#e4e4ec] transition-colors cursor-pointer"
+                            >
+                              <UserIcon className="w-3.5 h-3.5" />
+                              <span>{user ? 'Account' : 'Sign in'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleShareBio}
+                              aria-label="Copy BioHub link"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white/[0.05] border border-white/[0.1] hover:border-[#ffcc00]/60 text-[11px] font-medium text-[#e4e4ec] transition-colors cursor-pointer"
+                            >
+                              {copiedLink ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-[#ffcc00]" />
+                                  <span className="text-[#ffcc00]">Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Share2 className="w-3.5 h-3.5" />
+                                  <span>Share</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
                         </div>
-                        <div className="text-xs text-[#9c9ca8] truncate">
-                          {link.subtitle}
+
+                        {/* Profile Identity */}
+                        <div className="relative z-10 text-center mb-6">
+                          {/* Avatar with Red-to-Gold Morphing Halo */}
+                          <div className="bio-avatar-in relative inline-flex items-center justify-center mb-4">
+                            <div
+                              aria-hidden="true"
+                              className="avatar-morph-halo absolute -inset-2 bg-[conic-gradient(from_140deg,#ff1717,#ffcc00,#ff3b3b,rgba(255,23,23,0.2),#ff1717)] opacity-75 blur-[6px]"
+                            />
+                            <div
+                              aria-hidden="true"
+                              className="avatar-morph-halo absolute -inset-[3px] bg-[conic-gradient(from_140deg,#ff1717,#ffcc00,#ff1717)] opacity-95"
+                            />
+                            <div className="relative w-24 h-24 rounded-full overflow-hidden bg-[#0a0a0c] ring-2 ring-[#070709] shadow-2xl">
+                              <img
+                                src={config.bio.avatarUrl}
+                                alt={config.bio.displayName}
+                                className="w-full h-full object-cover object-[50%_22%] scale-[1.5] origin-[10%_45%]"
+                              />
+                            </div>
+                          </div>
+
+                          <h1
+                            className="bio-stagger font-['Space_Grotesk'] text-[22px] font-bold tracking-tight text-white"
+                            style={{ '--delay': '70ms' } as React.CSSProperties}
+                          >
+                            {config.bio.displayName}
+                          </h1>
+
+                          <p
+                            className="bio-stagger mt-1 text-xs font-medium text-[#b8b8c2]"
+                            style={{ '--delay': '115ms' } as React.CSSProperties}
+                          >
+                            {roleParts.map((part, idx) => (
+                              <React.Fragment key={`${part}-${idx}`}>
+                                {idx > 0 && <span className="text-[#ffcc00] mx-1">·</span>}
+                                {part}
+                              </React.Fragment>
+                            ))}
+                          </p>
+
+                          <p
+                            className="bio-stagger mt-2.5 text-[13px] text-[#d4d4dc] leading-relaxed max-w-[290px] mx-auto"
+                            style={{ '--delay': '160ms' } as React.CSSProperties}
+                          >
+                            {config.bio.tagline}
+                          </p>
+
+                          {/* Social Icon Row */}
+                          <div
+                            className="bio-stagger flex items-center justify-center gap-2.5 mt-4"
+                            style={{ '--delay': '205ms' } as React.CSSProperties}
+                          >
+                            {config.bio.socials.tiktok && (
+                              <a
+                                href={config.bio.socials.tiktok}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label="TikTok"
+                                title="TikTok"
+                                className="w-9 h-9 rounded-full bg-white/[0.06] text-white border border-white/[0.12] hover:border-[#ff1717] hover:bg-[#ff1717] flex items-center justify-center hover:-translate-y-0.5 active:scale-95 transition-all"
+                              >
+                                <TikTokIcon className="w-4 h-4" />
+                              </a>
+                            )}
+                            {config.bio.socials.instagram && (
+                              <a
+                                href={config.bio.socials.instagram}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label="Instagram"
+                                title="Instagram"
+                                className="w-9 h-9 rounded-full bg-white/[0.06] text-white border border-white/[0.12] hover:border-[#ff1717] hover:bg-[#ff1717] flex items-center justify-center hover:-translate-y-0.5 active:scale-95 transition-all"
+                              >
+                                <InstagramIcon className="w-4 h-4" />
+                              </a>
+                            )}
+                            {config.bio.socials.whatsapp && (
+                              <a
+                                href={config.bio.socials.whatsapp}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label="WhatsApp"
+                                title="WhatsApp"
+                                className="w-9 h-9 rounded-full bg-[#ff1717] text-white border border-[#ffcc00]/55 hover:bg-[#e50914] flex items-center justify-center shadow-[0_0_14px_rgba(255,23,23,0.45)] hover:-translate-y-0.5 active:scale-95 transition-all"
+                              >
+                                <WhatsAppIcon className="w-4 h-4" />
+                              </a>
+                            )}
+                            {config.bio.socials.github && (
+                              <a
+                                href={config.bio.socials.github}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label="GitHub"
+                                title="GitHub"
+                                className="w-9 h-9 rounded-full bg-white/[0.06] text-white border border-white/[0.12] hover:border-[#ffcc00] hover:bg-[#1a1a22] flex items-center justify-center hover:-translate-y-0.5 active:scale-95 transition-all"
+                              >
+                                <GitHubIcon className="w-4 h-4" />
+                              </a>
+                            )}
+                          </div>
                         </div>
+
+                        {/* Signature Red-to-Gold Primary CTA Button */}
+                        <div
+                          className="bio-stagger relative z-10 mb-3"
+                          style={{ '--delay': '245ms' } as React.CSSProperties}
+                        >
+                          <a
+                            href={config.bio.whatsappUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="biohub-cta-glow link-card-morph w-full group px-5 py-3.5 rounded-full flex items-center justify-between text-white font-bold text-[15px]"
+                          >
+                            <span className="relative z-10 flex items-center gap-3">
+                              <WhatsAppIcon className="w-5 h-5 shrink-0" />
+                              <span>{config.bio.whatsappLabel}</span>
+                            </span>
+                            <ArrowRight className="relative z-10 w-4 h-4 shrink-0 group-hover:translate-x-1 transition-transform" />
+                          </a>
+                        </div>
+
+                        {/* Clean Pill Action Stack */}
+                        <div className="relative z-10 space-y-2.5">
+                          {config.bio.links.map((link, index) => (
+                            <button
+                              key={link.id}
+                              type="button"
+                              style={{ '--delay': `${285 + index * 45}ms` } as React.CSSProperties}
+                              onClick={() => handleBioLinkClick(link)}
+                              className="bio-stagger link-card-morph w-full group px-4 py-2.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] hover:border-[#ff1717]/60 flex items-center justify-between text-left cursor-pointer"
+                            >
+                              <div className="flex items-center gap-3 min-w-0 relative z-10">
+                                <span className="w-8 h-8 rounded-full bg-white/[0.06] border border-white/[0.08] group-hover:border-[#ffcc00]/50 flex items-center justify-center shrink-0 transition-colors">
+                                  {getBioLinkIcon(link)}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="text-[13.5px] font-semibold text-white leading-tight truncate">
+                                    {link.title}
+                                  </div>
+                                  <div className="text-[11px] text-[#9898a6] truncate">
+                                    {link.subtitle}
+                                  </div>
+                                </div>
+                              </div>
+                              <ChevronRight className="relative z-10 w-4 h-4 shrink-0 text-[#7d7d8a] group-hover:translate-x-0.5 group-hover:text-[#ffcc00] transition-all" />
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Featured Product Mini Card (bottom of reference phone) */}
+                        {config.bio.featured.visible && (
+                        <button
+                          type="button"
+                          onClick={() => navigateToMainSection(config.bio.featured.targetSection || 'offers')}
+                          style={{ '--delay': '560ms' } as React.CSSProperties}
+                          className="bio-stagger link-card-morph relative z-10 mt-4 w-full group rounded-2xl bg-[#0e0e13] border border-white/[0.1] hover:border-[#ffcc00]/55 p-2.5 flex items-center gap-3.5 text-left cursor-pointer"
+                        >
+                          <div className="relative z-10 w-20 h-16 rounded-xl overflow-hidden shrink-0 border border-white/[0.1] bg-[#060608]">
+                            <img
+                              src={config.bio.featured.imageUrl}
+                              alt={config.bio.featured.title}
+                              className="w-full h-full object-cover object-top"
+                            />
+                          </div>
+                          <div className="relative z-10 min-w-0 flex-1">
+                            <div className="text-xs font-bold text-white leading-snug truncate">
+                              {config.bio.featured.label}
+                            </div>
+                            <div className="text-[11px] text-[#a8a8b3] truncate">
+                              {config.bio.featured.title}
+                            </div>
+                            <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#ffcc00]">
+                              <span className="italic">Discover</span>
+                              <span className="text-white/90 font-normal">more</span>
+                              <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
+                            </div>
+                          </div>
+                        </button>
+                        )}
                       </div>
                     </div>
-                    <ChevronRight className="relative z-10 w-4 h-4 shrink-0 text-[#7d7d8a] group-hover:translate-x-1 group-hover:text-[#ff3b3b] transition-all duration-300" />
-                  </button>
-                ))}
+                  </div>
+                </div>
               </div>
-            </div>
+            </section>
           </div>
         ) : activeView === 'main' ? (
           /* =======================================================
@@ -589,7 +916,7 @@ export default function App() {
                   >
                     <span className="w-6 h-[3px] bg-[#ff1717] rounded-full" />
                     <span className="text-xs sm:text-sm font-bold text-[#ff3b3b] tracking-[0.14em] uppercase">
-                      AI App Security Masterkit
+                      {config.masterkit.kicker}
                     </span>
                   </div>
 
@@ -597,15 +924,15 @@ export default function App() {
                     className="bio-stagger font-['Space_Grotesk'] italic font-bold text-4xl sm:text-5xl lg:text-[54px] leading-[1.06] tracking-[-1.5px] uppercase text-white"
                     style={{ '--delay': '100ms' } as React.CSSProperties}
                   >
-                    Can a stranger read your users&apos;{' '}
-                    <span className="text-[#ff1717]">data?</span>
+                    {config.masterkit.headline}{' '}
+                    <span className="text-[#ff1717]">{config.masterkit.headlineAccent}</span>
                   </h1>
 
                   <p
                     className="bio-stagger text-base sm:text-lg text-[#b8b8c2] max-w-[620px] leading-relaxed"
                     style={{ '--delay': '160ms' } as React.CSSProperties}
                   >
-                    If you built your app with Lovable, Bolt, Cursor or Claude, there is a real chance the answer is yes. Find and fix the holes AI leaves behind, with 58 checks, working code and 20 audit prompts. No security background needed.
+                    {config.masterkit.description}
                   </p>
 
                   <div
@@ -616,14 +943,14 @@ export default function App() {
                       href="#offers"
                       className="link-card-morph bg-[#ff1717] text-white font-bold text-base px-7 py-3.5 rounded-full hover:bg-[#e50914] shadow-[0_0_24px_rgba(255,23,23,0.45)] flex items-center space-x-2 group"
                     >
-                      <span className="relative z-10">Get the Masterkit</span>
+                      <span className="relative z-10">{config.masterkit.primaryCta}</span>
                       <ArrowRight className="relative z-10 w-5 h-5 group-hover:translate-x-1 transition-transform" />
                     </a>
                     <a
                       href="#score"
                       className="link-card-morph border border-[#3a3a44] bg-[#111114] text-white font-semibold text-base px-7 py-3.5 rounded-full hover:border-[#ff1717] hover:bg-[#1a0a0a]"
                     >
-                      <span className="relative z-10">Take the free 5-minute score</span>
+                      <span className="relative z-10">{config.masterkit.secondaryCta}</span>
                     </a>
                   </div>
 
@@ -670,7 +997,7 @@ export default function App() {
                     />
                     <div className="relative rounded-3xl overflow-hidden border border-[#ff1717]/40 bg-[#0b0b0e] shadow-[0_24px_60px_rgba(0,0,0,0.8)] aspect-[4/5]">
                       <img
-                        src="/assets/aistudio/file_0000000066f881f49644b20336bdae43_ba37daab.png"
+                        src={config.masterkit.posterUrl}
                         alt="Samuel Emmanuel - iamSea AI: Learn. Create. Automate."
                         className="w-full h-full object-cover"
                       />
@@ -963,87 +1290,69 @@ export default function App() {
                 </Reveal>
 
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-7 items-stretch">
-                  <Reveal delay={0} className="h-full">
-                    <div className="link-card-morph h-full bg-[#111114] border border-[#26262c] hover:border-[#ff1717]/60 rounded-3xl p-8 flex flex-col justify-between space-y-6">
-                      <div className="relative z-10 space-y-4">
-                        <h3 className="font-['Space_Grotesk'] text-2xl font-bold text-white">
-                          AI App Security Masterkit
-                        </h3>
-                        <div className="font-['Space_Grotesk'] italic text-3xl font-bold text-[#ff3b3b]">
-                          $49
-                        </div>
-                        <p className="text-[#a1a1ad] text-sm leading-relaxed">
-                          The full guide, 58 checks, code templates, 20 prompts, rules file, audit skill, launch gate and incident playbook.
-                        </p>
-                      </div>
-                      <a
-                        href="https://selar.com"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="relative z-10 text-center bg-[#ff1717] text-white font-bold py-3.5 px-6 rounded-full transition-all hover:-translate-y-0.5 hover:bg-[#e50914] shadow-[0_0_20px_rgba(255,23,23,0.35)]"
+                  {config.masterkit.offers.map((offer, idx) => (
+                    <Reveal
+                      key={offer.id}
+                      delay={idx * 80}
+                      className={`h-full ${offer.featured ? 'relative' : ''}`}
+                    >
+                      {offer.featured && (
+                        <div
+                          aria-hidden="true"
+                          className="glow-pulse absolute -inset-1 rounded-[26px] bg-gradient-to-b from-[#ff1717]/35 to-transparent blur-xl pointer-events-none"
+                        />
+                      )}
+                      <div
+                        className={`link-card-morph h-full rounded-3xl p-8 flex flex-col justify-between space-y-6 relative ${
+                          offer.featured
+                            ? 'bg-gradient-to-b from-[#1f0808] to-[#111114] border-2 border-[#ff1717] shadow-[0_0_36px_rgba(255,23,23,0.2)]'
+                            : 'bg-[#111114] border border-[#26262c] hover:border-[#ff1717]/60'
+                        }`}
                       >
-                        Get the Masterkit
-                      </a>
-                    </div>
-                  </Reveal>
-
-                  <Reveal delay={80} className="h-full">
-                    <div className="link-card-morph h-full bg-[#111114] border border-[#26262c] hover:border-[#ff1717]/60 rounded-3xl p-8 flex flex-col justify-between space-y-6">
-                      <div className="relative z-10 space-y-4">
-                        <h3 className="font-['Space_Grotesk'] text-2xl font-bold text-white">
-                          Vibe Coding Crash Course
-                        </h3>
-                        <div className="font-['Space_Grotesk'] italic text-3xl font-bold text-white">
-                          $39
-                        </div>
-                        <p className="text-[#a1a1ad] text-sm leading-relaxed">
-                          Beginner course with six hands-on projects, exercises, tasks, a 30-day plan and a security checkpoint in every project.
-                        </p>
-                      </div>
-                      <a
-                        href="https://selar.com"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="relative z-10 text-center border border-[#ff1717] text-white font-bold py-3.5 px-6 rounded-full transition-all hover:-translate-y-0.5 hover:bg-[#ff1717]/15"
-                      >
-                        Get the Crash Course
-                      </a>
-                    </div>
-                  </Reveal>
-
-                  <Reveal delay={160} className="h-full relative">
-                    <div
-                      aria-hidden="true"
-                      className="glow-pulse absolute -inset-1 rounded-[26px] bg-gradient-to-b from-[#ff1717]/35 to-transparent blur-xl pointer-events-none"
-                    />
-                    <div className="link-card-morph h-full bg-gradient-to-b from-[#1f0808] to-[#111114] border-2 border-[#ff1717] rounded-3xl p-8 flex flex-col justify-between space-y-6 relative shadow-[0_0_36px_rgba(255,23,23,0.2)]">
-                      <span className="absolute top-5 right-6 z-10 bg-[#ff1717] text-white font-bold text-[11px] px-3 py-1 rounded-full uppercase tracking-wider shadow-[0_0_16px_rgba(255,23,23,0.5)]">
-                        Best value
-                      </span>
-                      <div className="relative z-10 space-y-4 pt-2 pr-20">
-                        <h3 className="font-['Space_Grotesk'] text-2xl font-bold text-white">
-                          Build and Secure Bundle
-                        </h3>
-                        <div className="font-['Space_Grotesk'] italic text-3xl font-bold text-[#ff3b3b]">
-                          $69{' '}
-                          <span className="text-sm line-through text-[#8a8a96] not-italic font-normal">
-                            $88
+                        {offer.featured && (
+                          <span className="absolute top-5 right-6 z-10 bg-[#ff1717] text-white font-bold text-[11px] px-3 py-1 rounded-full uppercase tracking-wider shadow-[0_0_16px_rgba(255,23,23,0.5)]">
+                            Best value
                           </span>
+                        )}
+                        <div className={`relative z-10 space-y-4 ${offer.featured ? 'pt-2 pr-20' : ''}`}>
+                          <h3 className="font-['Space_Grotesk'] text-2xl font-bold text-white">
+                            {offer.title}
+                          </h3>
+                          <div
+                            className={`font-['Space_Grotesk'] italic text-3xl font-bold ${
+                              offer.featured || idx === 0 ? 'text-[#ff3b3b]' : 'text-white'
+                            }`}
+                          >
+                            {offer.price}{' '}
+                            {offer.oldPrice && (
+                              <span className="text-sm line-through text-[#8a8a96] not-italic font-normal">
+                                {offer.oldPrice}
+                              </span>
+                            )}
+                          </div>
+                          <p
+                            className={`text-sm leading-relaxed ${
+                              offer.featured ? 'text-[#b8b8c2]' : 'text-[#a1a1ad]'
+                            }`}
+                          >
+                            {offer.description}
+                          </p>
                         </div>
-                        <p className="text-[#b8b8c2] text-sm leading-relaxed">
-                          Both products together: learn to build with AI, then lock it down before you launch.
-                        </p>
+                        <a
+                          href={offer.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`relative z-10 text-center font-bold py-3.5 px-6 rounded-full transition-all hover:-translate-y-0.5 ${
+                            offer.featured || idx === 0
+                              ? 'bg-[#ff1717] text-white hover:bg-[#e50914] shadow-[0_0_24px_rgba(255,23,23,0.4)]'
+                              : 'border border-[#ff1717] text-white hover:bg-[#ff1717]/15'
+                          }`}
+                        >
+                          {offer.ctaLabel}
+                        </a>
                       </div>
-                      <a
-                        href="https://selar.com"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="relative z-10 text-center bg-[#ff1717] text-white font-bold py-3.5 px-6 rounded-full transition-all hover:-translate-y-0.5 hover:bg-[#e50914] shadow-[0_0_24px_rgba(255,23,23,0.45)]"
-                      >
-                        Get the Bundle
-                      </a>
-                    </div>
-                  </Reveal>
+                    </Reveal>
+                  ))}
                 </div>
               </div>
             </section>
@@ -1102,6 +1411,7 @@ export default function App() {
            * ======================================================= */
           <WebsiteView
             key="website"
+            config={config.website}
             onOpenMasterkit={() => navigateToMainSection()}
             onOpenBooking={() => {
               setModalTitle('Book a 30-Min Strategy Call');
@@ -1116,17 +1426,68 @@ export default function App() {
       <footer className="relative z-10 border-t border-white/[0.06] bg-[#040406]/55 backdrop-blur-md text-[#9a9aa6]">
         <div className="max-w-[1120px] mx-auto px-6 py-8 sm:py-10">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
-            <p className="text-sm text-white font-medium leading-relaxed">
-              Built with <span aria-label="love">💕</span> by{' '}
-              <span className="text-[#ff3b3b] font-semibold">iamSea AI</span>
-              <span className="hidden sm:inline text-white/20 mx-2">|</span>
-              <span className="block sm:inline text-[#b8b8c2] font-normal mt-1 sm:mt-0">
-                Powered by Cube Tech Enterprises &middot; RC8364737
-              </span>
-            </p>
-            <p className="text-xs text-[#8a8a96] whitespace-nowrap">
-              &copy; {new Date().getFullYear()} iamSea AI. All rights reserved.
-            </p>
+            <div className="space-y-1">
+              <p className="text-sm text-white font-medium leading-relaxed">
+                Built with <span aria-label="love">💕</span> by{' '}
+                <span className="text-[#ff3b3b] font-semibold">{config.footer.creditName}</span>
+                <span className="hidden sm:inline text-white/20 mx-2">|</span>
+                <span className="block sm:inline text-[#b8b8c2] font-normal mt-1 sm:mt-0">
+                  {config.footer.poweredBy}
+                </span>
+              </p>
+              <p className="text-[11px] font-medium text-[#ffcc00]">
+                {config.footer.tagline}
+              </p>
+            </div>
+            <div className="flex flex-col sm:items-end items-center gap-1.5">
+              <p className="text-xs text-[#8a8a96] whitespace-nowrap">
+                &copy; {new Date().getFullYear()}{' '}
+                {activeView === 'bio' || overlayActive ? config.footer.copyrightName : config.footer.creditName}. All rights reserved.
+              </p>
+              <div className="flex items-center gap-2 text-xs text-[#9a9aa6]">
+                {user ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openAuth('login')}
+                      className="hover:text-white transition-colors cursor-pointer"
+                    >
+                      Account
+                    </button>
+                    {isAdmin && (
+                      <>
+                        <span aria-hidden="true" className="text-white/25">&middot;</span>
+                        <button
+                          type="button"
+                          onClick={openAdmin}
+                          className="text-[#ffcc00] hover:text-white transition-colors cursor-pointer"
+                        >
+                          Admin
+                        </button>
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openAuth('login')}
+                      className="hover:text-white transition-colors cursor-pointer"
+                    >
+                      Sign in
+                    </button>
+                    <span aria-hidden="true" className="text-white/25">&middot;</span>
+                    <button
+                      type="button"
+                      onClick={() => openAuth('signup')}
+                      className="hover:text-[#ffcc00] transition-colors cursor-pointer"
+                    >
+                      Create account
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
           </div>
 
           {activeView === 'main' && (

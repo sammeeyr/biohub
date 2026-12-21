@@ -206,6 +206,31 @@
   transform: translate3d(0, 0, 0) scale(0.985);
 }
 
+/* Signature BioHub red-to-gold primary CTA */
+.biohub-cta-glow {
+  background: linear-gradient(90deg, #ff1717 0%, #e50914 68%, #ff3b17 100%);
+  box-shadow:
+    -3px 0 18px rgba(255, 204, 0, 0.35),
+    0 8px 28px rgba(255, 23, 23, 0.42);
+  border-left: 2px solid #ffd21a;
+}
+
+.biohub-cta-glow:hover {
+  box-shadow:
+    -4px 0 24px rgba(255, 204, 0, 0.55),
+    0 12px 34px rgba(255, 23, 23, 0.55);
+}
+
+/* Subtle crimson-gold diagonal ribbon light behind the hero */
+.biohub-arc-glow {
+  background: radial-gradient(
+    ellipse 58% 48% at 72% 40%,
+    rgba(255, 23, 23, 0.24) 0%,
+    rgba(255, 196, 0, 0.1) 38%,
+    transparent 72%
+  );
+}
+
 /* Respect reduced motion preferences */
 @media (prefers-reduced-motion: reduce) {
   .bio-mesh-a,
