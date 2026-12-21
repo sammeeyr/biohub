@@ -16,8 +16,10 @@ import {
   X,
   Check,
   Coffee,
-  ChevronRight
+  ChevronRight,
+  Briefcase
 } from 'lucide-react';
+import WebsiteView from './WebsiteView';
 
 function Reveal({
   children,
@@ -143,8 +145,8 @@ function BrandWordmark({ size = 'md' }: { size?: 'md' | 'lg' }) {
 }
 
 export default function App() {
-  // Active view: 'main' (Masterkit) or 'bio' (Links)
-  const [activeView, setActiveView] = useState<'main' | 'bio'>('bio');
+  // Active view: 'bio' (Links), 'main' (Masterkit), or 'website' (Website)
+  const [activeView, setActiveView] = useState<'bio' | 'main' | 'website'>('bio');
 
   // Security Score Calculator State (10 items)
   const [ticked, setTicked] = useState<Record<number, boolean>>({});
@@ -159,11 +161,11 @@ export default function App() {
   // Modal Form State
   const [bookingSubmitted, setBookingSubmitted] = useState(false);
 
-  // Scroll progress bar (Masterkit view)
+  // Scroll progress bar (Masterkit & Website views)
   const [scrollProgress, setScrollProgress] = useState(0);
 
   useEffect(() => {
-    if (activeView !== 'main') {
+    if (activeView === 'bio') {
       setScrollProgress(0);
       return;
     }
@@ -280,6 +282,15 @@ export default function App() {
       action: () => navigateToMainSection('offers')
     },
     {
+      icon: <Briefcase className="w-[18px] h-[18px] text-white/90" />,
+      title: 'Websites & Services',
+      subtitle: 'Work, process & project quotes',
+      action: () => {
+        setActiveView('website');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    {
       icon: <Code className="w-[18px] h-[18px] text-white/90" />,
       title: 'Vibe Coding Crash Course',
       subtitle: '6 hands-on beginner projects',
@@ -351,19 +362,26 @@ export default function App() {
           {/* Shared Sliding Pill Switcher */}
           <nav
             aria-label="View switcher"
-            className="relative grid grid-cols-2 items-center bg-white/[0.05] p-1 rounded-full border border-white/[0.09] w-[196px] sm:w-[216px]"
+            className="relative grid grid-cols-3 items-center bg-white/[0.05] p-1 rounded-full border border-white/[0.09] w-[248px] sm:w-[296px]"
           >
             <span
               aria-hidden="true"
-              className={`absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-[#ff1717] shadow-[0_0_20px_rgba(255,23,23,0.45)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                activeView === 'main' ? 'translate-x-full' : 'translate-x-0'
+              className={`absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] rounded-full bg-[#ff1717] shadow-[0_0_20px_rgba(255,23,23,0.45)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                activeView === 'main'
+                  ? 'translate-x-full'
+                  : activeView === 'website'
+                  ? 'translate-x-[200%]'
+                  : 'translate-x-0'
               }`}
             />
             <button
               type="button"
-              onClick={() => setActiveView('bio')}
+              onClick={() => {
+                setActiveView('bio');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
               aria-current={activeView === 'bio' ? 'page' : undefined}
-              className={`relative z-10 py-1.5 rounded-full text-xs sm:text-sm font-semibold transition-colors ${
+              className={`relative z-10 py-1.5 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                 activeView === 'bio' ? 'text-white' : 'text-[#a8a8b3] hover:text-white'
               }`}
             >
@@ -371,17 +389,33 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveView('main')}
+              onClick={() => {
+                setActiveView('main');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
               aria-current={activeView === 'main' ? 'page' : undefined}
-              className={`relative z-10 py-1.5 rounded-full text-xs sm:text-sm font-semibold transition-colors ${
+              className={`relative z-10 py-1.5 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                 activeView === 'main' ? 'text-white' : 'text-[#a8a8b3] hover:text-white'
               }`}
             >
               Masterkit
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveView('website');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              aria-current={activeView === 'website' ? 'page' : undefined}
+              className={`relative z-10 py-1.5 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                activeView === 'website' ? 'text-white' : 'text-[#a8a8b3] hover:text-white'
+              }`}
+            >
+              Website
+            </button>
           </nav>
         </div>
-        {activeView === 'main' && (
+        {activeView !== 'bio' && (
           <div
             aria-hidden="true"
             className="absolute bottom-0 left-0 right-0 h-[2px] bg-white/[0.04] pointer-events-none"
@@ -540,7 +574,7 @@ export default function App() {
               </div>
             </div>
           </div>
-        ) : (
+        ) : activeView === 'main' ? (
           /* =======================================================
            * MASTERKIT PAGE
            * ======================================================= */
@@ -1062,6 +1096,19 @@ export default function App() {
               </Reveal>
             </section>
           </div>
+        ) : (
+          /* =======================================================
+           * WEBSITE PAGE
+           * ======================================================= */
+          <WebsiteView
+            key="website"
+            onOpenMasterkit={() => navigateToMainSection()}
+            onOpenBooking={() => {
+              setModalTitle('Book a 30-Min Strategy Call');
+              setBookingSubmitted(false);
+              setModalOpen(true);
+            }}
+          />
         )}
       </main>
 
