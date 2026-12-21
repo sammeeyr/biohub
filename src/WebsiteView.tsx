@@ -9,16 +9,14 @@ import {
   ArrowUpRight,
   CheckCircle,
   Code,
+  ExternalLink,
   Globe,
   Layers,
-  Lock,
   MessageSquare,
   Shield,
   Smartphone,
   Sparkles,
-  TrendingUp,
   Workflow,
-  Zap,
   Clock
 } from 'lucide-react';
 
@@ -103,7 +101,7 @@ function CountUp({
   );
 }
 
-type ProjectCategory = 'All' | 'Web Apps' | 'AI Systems' | 'E-Commerce';
+type ProjectCategory = 'All' | 'SaaS & OS' | 'Web Apps';
 
 interface ProjectItem {
   title: string;
@@ -112,8 +110,10 @@ interface ProjectItem {
   summary: string;
   outcome: string;
   stack: string[];
-  accent: string;
-  icon: React.ReactNode;
+  url: string;
+  domain: string;
+  image: string;
+  imageAlt: string;
 }
 
 export default function WebsiteView({
@@ -162,44 +162,69 @@ export default function WebsiteView({
 
   const projects: ProjectItem[] = [
     {
-      title: 'PayFlow Checkout Hub',
-      category: 'E-Commerce',
-      tag: 'Payments & Delivery',
-      summary: 'High-converting digital storefront with server-verified Paystack webhooks, instant downloads, and automated receipts.',
-      outcome: 'Zero fake-paid orders',
-      stack: ['Next.js', 'Paystack', 'PostgreSQL'],
-      accent: 'from-[#ff1717]/25 via-[#18090c] to-[#0a0a0e]',
-      icon: <Zap className="w-6 h-6 text-[#ff3b3b]" />
+      title: 'eComCRM',
+      category: 'SaaS & OS',
+      tag: 'E-Commerce OS',
+      summary:
+        'Cash-on-Delivery operating system for high-growth merchants combining automated WhatsApp order verification, multi-warehouse stock sync, 1-click rider dispatch manifests, and delivered ROAS tracking.',
+      outcome: 'Official Meta WhatsApp API',
+      stack: ['WhatsApp API', 'Multi-Hub Sync', 'COD Verification'],
+      url: 'https://ecomcrm.com.ng/home',
+      domain: 'ecomcrm.com.ng/home',
+      image: '/assets/portfolio/ecomcrm.png',
+      imageAlt: 'Snapshot of eComCRM homepage showing Cash-on-Delivery operating system'
     },
     {
-      title: 'WhatsApp Lead Engine',
-      category: 'AI Systems',
-      tag: 'CRM Automation',
-      summary: 'Automated WhatsApp sales assistant that answers FAQs, qualifies prospects, books calls, and syncs directly to CRM.',
-      outcome: '3× faster lead response',
-      stack: ['WhatsApp API', 'Node.js', 'AI Workflows'],
-      accent: 'from-[#2563eb]/25 via-[#0b1020] to-[#0a0a0e]',
-      icon: <MessageSquare className="w-6 h-6 text-[#60a5fa]" />
+      title: 'CT RealtyOS',
+      category: 'SaaS & OS',
+      tag: 'Real Estate OS',
+      summary:
+        'Enterprise real estate operating system unifying property inventory, AI CRM, automated lead-to-close pipelines, client portals, and broker commission tracking in one platform.',
+      outcome: 'All-in-one brokerage command center',
+      stack: ['AI CRM', 'Property Inventory', 'Sales Pipeline'],
+      url: 'https://realtyos-swart.vercel.app',
+      domain: 'realtyos-swart.vercel.app',
+      image: '/assets/portfolio/realtyos.png',
+      imageAlt: 'Snapshot of CT RealtyOS homepage for real estate developers and brokers'
     },
     {
-      title: 'CubeTech Client Portal',
+      title: 'MedSpaOS™',
+      category: 'SaaS & OS',
+      tag: 'Healthcare SaaS',
+      summary:
+        'AI-powered operating system for aesthetic clinics and medical spas featuring EMR & 500+ consent forms, WhatsApp consultation triage, self-service online booking, and multi-location governance.',
+      outcome: 'HIPAA & NDPR compliant',
+      stack: ['EMR & E-Records', 'WhatsApp Concierge', 'Online Booking'],
+      url: 'https://medspaos-ng.vercel.app',
+      domain: 'medspaos-ng.vercel.app',
+      image: '/assets/portfolio/medspaos.png',
+      imageAlt: 'Snapshot of MedSpaOS medical spa software homepage and client portal'
+    },
+    {
+      title: 'Cube Tech Consults (RecruitByCT)',
       category: 'Web Apps',
-      tag: 'SaaS Dashboard',
-      summary: 'Unified workspace for SMEs to manage project milestones, invoices, documents, and team role permissions safely.',
-      outcome: 'Role-gated & audited',
-      stack: ['React', 'TypeScript', 'Supabase'],
-      accent: 'from-[#ff1717]/20 via-[#160b10] to-[#0a0a0e]',
-      icon: <Lock className="w-6 h-6 text-[#ff3b3b]" />
+      tag: 'Recruitment & ATS',
+      summary:
+        'Full-stack recruitment platform and white-label career page builder connecting vetted Nigerian and remote talent with employers, complete with applicant tracking and client portals.',
+      outcome: 'Live Career Page Studio',
+      stack: ['Recruiter ATS', 'Career Studio', 'Client Portal'],
+      url: 'https://recruitbyct.vercel.app',
+      domain: 'recruitbyct.vercel.app',
+      image: '/assets/portfolio/recruitbyct.png',
+      imageAlt: 'Snapshot of Cube Tech Consults recruitment and live career page studio'
     },
     {
-      title: 'VibeLearn Academy',
+      title: 'iamSea AI LinkHub',
       category: 'Web Apps',
-      tag: 'Education Platform',
-      summary: 'Cohort-based learning platform with guided lessons, interactive security checkpoints, and mobile-first progress tracking.',
-      outcome: '1.2s mobile load time',
-      stack: ['React', 'Tailwind', 'Firebase'],
-      accent: 'from-[#2563eb]/20 via-[#0e101c] to-[#0a0a0e]',
-      icon: <TrendingUp className="w-6 h-6 text-[#60a5fa]" />
+      tag: 'Creator & Brand Hub',
+      summary:
+        'Conversion-focused link-in-bio, interactive AI App Security self-audit, and agency website brought together in a single fast, animated obsidian-and-crimson hub.',
+      outcome: 'Links · Masterkit · Website',
+      stack: ['React & Vite', 'Interactive Audit', 'Responsive UI'],
+      url: 'https://linkhub-iamsea-iota.vercel.app/',
+      domain: 'linkhub-iamsea-iota.vercel.app',
+      image: '/assets/portfolio/linkhub.png',
+      imageAlt: 'Snapshot of iamSea AI LinkHub link-in-bio homepage'
     }
   ];
 
@@ -250,7 +275,7 @@ export default function WebsiteView({
     }
   ];
 
-  const categories: ProjectCategory[] = ['All', 'Web Apps', 'AI Systems', 'E-Commerce'];
+  const categories: ProjectCategory[] = ['All', 'SaaS & OS', 'Web Apps'];
   const budgets = ['Under $500', '$500 – $1,500', '$1,500 – $3,500', '$3,500+'];
 
   const scrollToContact = () => {
@@ -438,66 +463,127 @@ export default function WebsiteView({
         </Reveal>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {filteredProjects.map((project, idx) => (
-            <Reveal key={project.title} delay={idx * 70} className="h-full">
-              <article className="link-card-morph group h-full bg-[#111114] border border-white/[0.08] hover:border-[#ff1717]/60 rounded-3xl overflow-hidden flex flex-col">
-                {/* Sleek Gradient Visual Header */}
-                <div
-                  className={`relative h-44 bg-gradient-to-br ${project.accent} p-6 flex flex-col justify-between border-b border-white/[0.06] overflow-hidden`}
+          {filteredProjects.map((project, idx) => {
+            const isFeatured = category === 'All' && idx === 0;
+            return (
+              <Reveal
+                key={project.title}
+                delay={idx * 65}
+                className={`h-full ${isFeatured ? 'md:col-span-2' : ''}`}
+              >
+                <article
+                  className={`link-card-morph group h-full bg-[#111114] border border-white/[0.08] hover:border-[#ff1717]/60 rounded-3xl overflow-hidden flex flex-col ${
+                    isFeatured ? 'md:grid md:grid-cols-12' : ''
+                  }`}
                 >
-                  <div
-                    aria-hidden="true"
-                    className="bio-grid absolute inset-0 opacity-60"
-                  />
-                  <div className="relative z-10 flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#e4e4ec] bg-black/40 border border-white/[0.12] px-3 py-1 rounded-full">
-                      {project.tag}
-                    </span>
-                    <div className="w-11 h-11 rounded-2xl bg-black/45 border border-white/[0.12] flex items-center justify-center transition-transform duration-300 group-hover:scale-110 group-hover:rotate-3">
-                      {project.icon}
+                  {/* Website Snapshot Overview */}
+                  <a
+                    href={project.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Open ${project.title} live website`}
+                    className={`relative block bg-[#0a0a0e] overflow-hidden border-white/[0.06] ${
+                      isFeatured
+                        ? 'md:col-span-7 border-b md:border-b-0 md:border-r flex flex-col'
+                        : 'border-b'
+                    }`}
+                  >
+                    {/* Minimal Browser Chrome */}
+                    <div className="relative z-10 h-8 px-3.5 bg-[#0c0c10] border-b border-white/[0.07] flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 shrink-0" aria-hidden="true">
+                        <span className="w-2 h-2 rounded-full bg-white/15" />
+                        <span className="w-2 h-2 rounded-full bg-white/15" />
+                        <span className="w-2 h-2 rounded-full bg-white/15" />
+                      </div>
+                      <span className="text-[10px] font-medium text-[#8a8a96] truncate">
+                        {project.domain}
+                      </span>
+                      <ExternalLink className="w-3 h-3 shrink-0 text-[#8a8a96] group-hover:text-[#ff3b3b] transition-colors" />
                     </div>
-                  </div>
-                  <div className="relative z-10 flex items-center gap-2 text-xs font-semibold text-white/90">
-                    <Sparkles className="w-3.5 h-3.5 text-[#ff3b3b]" />
-                    <span>{project.outcome}</span>
-                  </div>
-                </div>
 
-                {/* Body */}
-                <div className="relative z-10 p-6 flex-1 flex flex-col justify-between gap-5">
-                  <div className="space-y-2.5">
-                    <h3 className="font-['Space_Grotesk'] text-2xl font-bold text-white group-hover:text-[#ff3b3b] transition-colors">
-                      {project.title}
-                    </h3>
-                    <p className="text-sm text-[#a1a1ad] leading-relaxed">
-                      {project.summary}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/[0.06]">
-                    <div className="flex flex-wrap gap-2">
-                      {project.stack.map(tech => (
-                        <span
-                          key={tech}
-                          className="text-[11px] font-medium text-[#d4d4dc] bg-white/[0.045] border border-white/[0.08] px-2.5 py-1 rounded-md"
-                        >
-                          {tech}
-                        </span>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={scrollToContact}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[#ff3b3b] hover:text-white transition-colors cursor-pointer"
+                    {/* Live Snapshot Image */}
+                    <div
+                      className={`relative w-full overflow-hidden bg-[#060608] ${
+                        isFeatured ? 'aspect-[16/10] md:flex-1 md:aspect-auto md:min-h-[300px]' : 'aspect-[16/10]'
+                      }`}
                     >
-                      <span>Build similar</span>
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                    </button>
+                      <img
+                        src={project.image}
+                        alt={project.imageAlt}
+                        loading="lazy"
+                        className="w-full h-full object-cover object-top transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/60 to-transparent"
+                      />
+                    </div>
+                  </a>
+
+                  {/* Caption & Meta Body */}
+                  <div
+                    className={`relative z-10 p-6 flex-1 flex flex-col justify-between gap-5 ${
+                      isFeatured ? 'md:col-span-5 md:p-8' : ''
+                    }`}
+                  >
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff3b3b]">
+                          {project.tag}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#b8b8c2]">
+                          <Sparkles className="w-3 h-3 text-[#ff3b3b]" />
+                          {project.outcome}
+                        </span>
+                      </div>
+                      <h3
+                        className={`font-['Space_Grotesk'] font-bold text-white group-hover:text-[#ff3b3b] transition-colors ${
+                          isFeatured ? 'text-2xl sm:text-[28px]' : 'text-xl sm:text-2xl'
+                        }`}
+                      >
+                        {project.title}
+                      </h3>
+                      <p className="text-sm text-[#a1a1ad] leading-relaxed">
+                        {project.summary}
+                      </p>
+                    </div>
+
+                    <div className="space-y-4 pt-4 border-t border-white/[0.06]">
+                      <div className="flex flex-wrap gap-2">
+                        {project.stack.map(tech => (
+                          <span
+                            key={tech}
+                            className="text-[11px] font-medium text-[#d4d4dc] bg-white/[0.045] border border-white/[0.08] px-2.5 py-1 rounded-md"
+                          >
+                            {tech}
+                          </span>
+                        ))}
+                      </div>
+                      <div className="flex items-center justify-between gap-3">
+                        <a
+                          href={project.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.06] border border-white/[0.12] text-xs font-semibold text-white hover:bg-[#ff1717] hover:border-[#ff1717] transition-colors"
+                        >
+                          <span>Visit Live Site</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={scrollToContact}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-[#ff3b3b] hover:text-white transition-colors cursor-pointer"
+                        >
+                          <span>Build similar</span>
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </article>
-            </Reveal>
-          ))}
+                </article>
+              </Reveal>
+            );
+          })}
         </div>
       </section>
 
