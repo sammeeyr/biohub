@@ -1,0 +1,381 @@
+@import "tailwindcss";
+
+/* -------------------------------------------
+   Core Motion Curves & Transitions
+   ------------------------------------------- */
+:root {
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-snap: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* -------------------------------------------
+   Techie Gradient Mesh Background
+   ------------------------------------------- */
+@keyframes meshDriftA {
+  0%, 100% {
+    transform: translate3d(-12%, -8%, 0) scale(1);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translate3d(14%, 10%, 0) scale(1.18);
+    opacity: 0.78;
+  }
+}
+
+@keyframes meshDriftB {
+  0%, 100% {
+    transform: translate3d(16%, 12%, 0) scale(1.08);
+    opacity: 0.38;
+  }
+  50% {
+    transform: translate3d(-14%, -10%, 0) scale(0.96);
+    opacity: 0.62;
+  }
+}
+
+@keyframes meshDriftC {
+  0%, 100% {
+    transform: translate3d(0%, 24%, 0) scale(1);
+    opacity: 0.28;
+  }
+  50% {
+    transform: translate3d(-8%, -6%, 0) scale(1.14);
+    opacity: 0.48;
+  }
+}
+
+.bio-mesh-a {
+  animation: meshDriftA 18s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.bio-mesh-b {
+  animation: meshDriftB 22s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.bio-mesh-c {
+  animation: meshDriftC 26s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Fine architectural dot grid with soft radial vignette */
+.bio-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse 75% 65% at 50% 28%, #000 18%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 75% 65% at 50% 28%, #000 18%, transparent 100%);
+}
+
+/* Ultra-subtle tactile grain overlay */
+.bio-grain {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 0);
+  background-size: 3px 3px;
+  opacity: 0.14;
+}
+
+/* -------------------------------------------
+   Organic Morphing Avatar Aura
+   ------------------------------------------- */
+@keyframes blobMorph {
+  0%, 100% {
+    border-radius: 56% 44% 52% 48% / 48% 58% 42% 52%;
+    transform: rotate(0deg) scale(1);
+  }
+  33% {
+    border-radius: 44% 56% 40% 60% / 58% 42% 58% 42%;
+    transform: rotate(120deg) scale(1.06);
+  }
+  66% {
+    border-radius: 60% 40% 58% 42% / 42% 54% 46% 58%;
+    transform: rotate(240deg) scale(0.98);
+  }
+}
+
+.avatar-morph-halo {
+  animation: blobMorph 9s ease-in-out infinite;
+  will-change: transform, border-radius;
+}
+
+/* -------------------------------------------
+   Staggered Entrance & View Morph Transitions
+   ------------------------------------------- */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes viewMorphIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.985);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes bioItemIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes avatarPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-fadeIn {
+  animation: fadeIn 0.32s var(--ease-spring) both;
+}
+
+.animate-view-morph {
+  animation: viewMorphIn 0.42s var(--ease-spring) both;
+}
+
+.bio-stagger {
+  opacity: 0;
+  animation: bioItemIn 0.52s var(--ease-spring) both;
+  animation-delay: var(--delay, 0ms);
+}
+
+.bio-avatar-in {
+  opacity: 0;
+  animation: avatarPopIn 0.58s var(--ease-spring) both;
+}
+
+/* Subtle crimson sheen sweep on link hover */
+.link-card-morph {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 260ms var(--ease-spring),
+    border-color 220ms ease,
+    background-color 220ms ease,
+    box-shadow 260ms var(--ease-spring);
+}
+
+.link-card-morph::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.06) 48%,
+    rgba(255, 23, 23, 0.08) 54%,
+    transparent 78%
+  );
+  transform: translateX(-115%);
+  transition: transform 620ms var(--ease-spring);
+  pointer-events: none;
+}
+
+.link-card-morph:hover::after {
+  transform: translateX(115%);
+}
+
+.link-card-morph:hover {
+  transform: translate3d(0, -2px, 0);
+}
+
+.link-card-morph:active {
+  transform: translate3d(0, 0, 0) scale(0.985);
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .bio-mesh-a,
+  .bio-mesh-b,
+  .bio-mesh-c,
+  .avatar-morph-halo,
+  .animate-fadeIn,
+  .animate-view-morph,
+  .bio-stagger,
+  .bio-avatar-in {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+  }
+
+  .link-card-morph,
+  .link-card-morph::after {
+    transition: none !important;
+  }
+}
+
+/* -------------------------------------------
+   Scroll-Triggered Section & Card Reveals
+   ------------------------------------------- */
+.reveal {
+  opacity: 0;
+  transform: translate3d(0, 22px, 0) scale(0.985);
+  transition:
+    opacity 0.62s var(--ease-spring),
+    transform 0.62s var(--ease-spring);
+  transition-delay: var(--delay, 0ms);
+  will-change: opacity, transform;
+}
+
+.reveal.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* Subtle floating depth on hero brand poster */
+@keyframes posterFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0);
+  }
+}
+
+.poster-float {
+  animation: posterFloat 7s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Soft ambient glow pulse */
+@keyframes glowPulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.8;
+    transform: scale(1.03);
+  }
+}
+
+.glow-pulse {
+  animation: glowPulse 4.5s ease-in-out infinite;
+  will-change: opacity, transform;
+}
+
+/* Score counter & checkbox tactile pops */
+@keyframes scorePop {
+  0% {
+    transform: scale(0.84);
+    opacity: 0.65;
+  }
+  60% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes checkPop {
+  0% {
+    transform: scale(0.5);
+  }
+  65% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.score-pop {
+  animation: scorePop 0.34s var(--ease-spring) both;
+}
+
+.check-pop {
+  animation: checkPop 0.24s var(--ease-spring) both;
+}
+
+/* Smooth pure-CSS FAQ accordion morph */
+.accordion-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 340ms var(--ease-spring),
+    opacity 260ms ease;
+}
+
+.accordion-grid[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.accordion-inner {
+  overflow: hidden;
+}
+
+/* Modal backdrop & panel morph */
+@keyframes backdropFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modalPanelIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.modal-backdrop-in {
+  animation: backdropFade 0.22s ease both;
+}
+
+.modal-panel-in {
+  animation: modalPanelIn 0.32s var(--ease-spring) both;
+}
+
+/* Reduced motion additions */
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .poster-float,
+  .glow-pulse,
+  .score-pop,
+  .check-pop,
+  .modal-backdrop-in,
+  .modal-panel-in {
+    animation: none !important;
+  }
+
+  .accordion-grid {
+    transition: none !important;
+  }
+}
