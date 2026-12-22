@@ -1,22 +1,30 @@
 {
-  "name": "BioHub",
+  "id": "/",
+  "name": "BioHub | iamSea AI",
   "short_name": "BioHub",
-  "description": "Your entire digital world. One link. Powered by Cube Tech Enterprises (RC8364737).",
+  "description": "Manage BioHub links, content blocks, submissions, and site settings in real time.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#040406",
   "theme_color": "#040406",
   "icons": [
     {
-      "src": "/assets/brand/biohub-icon-dark.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/assets/brand/biohub-icon-light.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "maskable"
     }
   ]

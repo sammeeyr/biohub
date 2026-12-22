@@ -29,13 +29,18 @@ import { User, onAuthStateChanged } from 'firebase/auth';
 import WebsiteView from './WebsiteView';
 import AuthView, { AuthMode } from './AuthView';
 import AdminPanel from './AdminPanel';
+import BlockRenderer from './BlockRenderer';
+import BioCardRenderer from './BioCardRenderer';
+import { OfflineIndicator, PWAInstallButton } from './PWAControls';
 import { auth } from './firebase';
 import { useSiteConfig } from './useSiteConfig';
 import { BioLinkItem, TabKey } from './siteConfig';
 import {
   BioHubIcon,
-  BioHubWordmark
+  BioHubWordmark,
+  BrandLogoProvider
 } from './BioHubLogo';
+import { applyBrandThemeToDocument } from './brandTheme';
 
 function Reveal({
   children,
@@ -137,29 +142,6 @@ function GitHubIcon({ className = 'w-5 h-5' }: { className?: string }) {
   );
 }
 
-function BrandWordmark({ size = 'md' }: { size?: 'md' | 'lg' }) {
-  const isLg = size === 'lg';
-  return (
-    <span className={`inline-flex items-center select-none ${isLg ? 'gap-2.5' : 'gap-1.5'}`}>
-      <span className={`inline-flex items-baseline leading-none ${isLg ? 'text-[34px]' : 'text-[24px]'}`}>
-        <span className="font-['Space_Grotesk'] italic font-bold tracking-tight text-white">
-          iam
-        </span>
-        <span className="font-['Yellowtail'] text-[#ff1717] pl-0.5 pr-1 drop-shadow-[0_0_12px_rgba(255,23,23,0.45)]">
-          Sea
-        </span>
-      </span>
-      <span
-        className={`font-['Space_Grotesk'] italic font-bold tracking-wide text-white border border-[#ff1717] bg-[#160808] rounded-md shadow-[0_0_12px_rgba(255,23,23,0.3)] ${
-          isLg ? 'text-sm px-2 py-0.5' : 'text-[11px] px-1.5 py-0.5'
-        }`}
-      >
-        AI
-      </span>
-    </span>
-  );
-}
-
 export default function App() {
   // Active view: 'bio' (Links), 'main' (Masterkit), or 'website' (Website)
   const [activeView, setActiveView] = useState<TabKey>('bio');
@@ -169,17 +151,31 @@ export default function App() {
   // Hidden Admin Panel state (opened via #admin/#dashboard or Account view when signed in as verified admin)
   const [adminOpen, setAdminOpen] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [, setUserVersion] = useState(0);
   const [authReady, setAuthReady] = useState(false);
 
-  const { config, hasLiveDoc, lastSyncedAt, isAdmin, publishConfig } = useSiteConfig(
+  const { config, hasLiveDoc, lastSyncedAt, isAdmin, isPaidUser, publishConfig } = useSiteConfig(
     user,
     authReady
   );
 
+  // Custom logo & inherited theme apply strictly to Website and Offers pages only.
+  // The BioHub Link in Bio page always retains the default BioHub logo and theme.
+  const isCustomBrandScope =
+    authView === null && !adminOpen && (activeView === 'website' || activeView === 'main');
+  const activeBrandLogoUrl = isCustomBrandScope ? config.branding?.customLogoUrl || '' : '';
+
+  useEffect(() => {
+    applyBrandThemeToDocument(isCustomBrandScope ? config.branding : null);
+  }, [isCustomBrandScope, config.branding]);
+
   const enabledTabs = (['bio', 'main', 'website'] as TabKey[]).filter(t => config.tabs[t]);
+  const bioBlocks = config.blocks.filter(b => b.visible && b.placement === 'bio');
+  const mainBlocks = config.blocks.filter(b => b.visible && b.placement === 'main');
+  const websiteBlocks = config.blocks.filter(b => b.visible && b.placement === 'website');
   const tabLabels: Record<TabKey, string> = {
     bio: 'Links',
-    main: 'Masterkit',
+    main: config.masterkit.tabLabel?.trim() || 'Offers',
     website: 'Website'
   };
 
@@ -442,25 +438,61 @@ export default function App() {
     }
   ];
 
-  return (
-    <div className="min-h-screen bg-[#040406] text-white font-['Inter',system-ui,sans-serif] antialiased selection:bg-[#ff1717] selection:text-white relative overflow-x-clip flex flex-col">
-      {/* Techie Animated Gradient Mesh Canvas */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden z-0">
-        {/* Base deep gradient */}
-        <div className="absolute inset-0 bg-[linear-gradient(160deg,#040406_0%,#090609_48%,#05070e_100%)]" />
-        {/* Drifting crimson glow */}
-        <div className="bio-mesh-a absolute -top-28 -left-24 w-[560px] h-[560px] rounded-full bg-[radial-gradient(circle,rgba(255,23,23,0.28)_0%,rgba(140,8,18,0.12)_45%,transparent_72%)] blur-3xl" />
-        {/* Drifting warm amber glow on BioHub */}
-        <div className="bio-mesh-b absolute top-1/4 -right-32 w-[520px] h-[520px] rounded-full bg-[radial-gradient(circle,rgba(255,204,0,0.16)_0%,rgba(255,23,23,0.12)_48%,transparent_74%)] blur-3xl" />
-        {/* Drifting deep ember glow */}
-        <div className="bio-mesh-c absolute -bottom-32 left-1/3 w-[540px] h-[540px] rounded-full bg-[radial-gradient(circle,rgba(229,9,20,0.18)_0%,rgba(10,10,16,0)_72%)] blur-3xl" />
-        {/* Architectural grid masked with radial vignette */}
-        <div className="bio-grid absolute inset-0" />
-        {/* Subtle tactile grain */}
-        <div className="bio-grain absolute inset-0" />
-      </div>
+  if (adminOpen) {
+    return (
+      <BrandLogoProvider customLogoUrl="">
+        <div className="min-h-screen bg-[#060609] text-white font-['Inter',system-ui,sans-serif] antialiased selection:bg-[#ff1717] selection:text-white">
+          <AdminPanel
+            config={config}
+            hasLiveDoc={hasLiveDoc}
+            lastSyncedAt={lastSyncedAt}
+            user={user}
+            authReady={authReady}
+            isAdmin={isAdmin}
+            isPaidUser={isPaidUser}
+            onPublish={publishConfig}
+            onOpenAuth={openAuth}
+            onUserUpdated={() => {
+              setUser(auth.currentUser);
+              setUserVersion(v => v + 1);
+            }}
+            onClose={closeOverlay}
+          />
+          <OfflineIndicator />
+        </div>
+      </BrandLogoProvider>
+    );
+  }
 
-      {/* Minimal Header with Sliding Morph Switcher */}
+  const isWebsiteMode = !overlayActive && activeView === 'website';
+
+  return (
+    <BrandLogoProvider customLogoUrl={activeBrandLogoUrl}>
+    <div
+      className={`min-h-screen font-['Inter',system-ui,sans-serif] antialiased selection:bg-[#ff1717] selection:text-white relative overflow-x-clip flex flex-col ${
+        isWebsiteMode ? 'bg-[#fffdf7] text-[#111114]' : 'bg-[#040406] text-white'
+      }`}
+    >
+      {/* Techie Animated Gradient Mesh Canvas (dark views only) */}
+      {!isWebsiteMode && (
+        <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+          {/* Base deep gradient */}
+          <div className="absolute inset-0 bg-[linear-gradient(160deg,#040406_0%,#090609_48%,#05070e_100%)]" />
+          {/* Drifting crimson glow */}
+          <div className="bio-mesh-a absolute -top-28 -left-24 w-[560px] h-[560px] rounded-full bg-[radial-gradient(circle,rgba(255,23,23,0.28)_0%,rgba(140,8,18,0.12)_45%,transparent_72%)] blur-3xl" />
+          {/* Drifting warm amber glow on BioHub */}
+          <div className="bio-mesh-b absolute top-1/4 -right-32 w-[520px] h-[520px] rounded-full bg-[radial-gradient(circle,rgba(255,204,0,0.16)_0%,rgba(255,23,23,0.12)_48%,transparent_74%)] blur-3xl" />
+          {/* Drifting deep ember glow */}
+          <div className="bio-mesh-c absolute -bottom-32 left-1/3 w-[540px] h-[540px] rounded-full bg-[radial-gradient(circle,rgba(229,9,20,0.18)_0%,rgba(10,10,16,0)_72%)] blur-3xl" />
+          {/* Architectural grid masked with radial vignette */}
+          <div className="bio-grid absolute inset-0" />
+          {/* Subtle tactile grain */}
+          <div className="bio-grain absolute inset-0" />
+        </div>
+      )}
+
+      {/* Minimal Header with Sliding Morph Switcher (hidden on Website tab which has its own editorial header) */}
+      {!isWebsiteMode && (
       <header className="sticky top-0 z-50 bg-[#040406]/75 backdrop-blur-xl border-b border-white/[0.06]">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <button
@@ -472,11 +504,7 @@ export default function App() {
             }}
             aria-label="BioHub home"
           >
-            {activeView === 'bio' || overlayActive ? (
-              <BioHubWordmark size="sm" withIcon />
-            ) : (
-              <BrandWordmark />
-            )}
+            <BioHubWordmark size="sm" withIcon forceDefault={!isCustomBrandScope} />
           </button>
 
           {/* Dynamic Sliding Pill Switcher */}
@@ -535,22 +563,11 @@ export default function App() {
           </div>
         )}
       </header>
+      )}
 
       {/* Main Container */}
       <main className="relative z-10 flex-1">
-        {adminOpen ? (
-          <AdminPanel
-            config={config}
-            hasLiveDoc={hasLiveDoc}
-            lastSyncedAt={lastSyncedAt}
-            user={user}
-            authReady={authReady}
-            isAdmin={isAdmin}
-            onPublish={publishConfig}
-            onOpenAuth={openAuth}
-            onClose={closeOverlay}
-          />
-        ) : authView !== null ? (
+        {authView !== null ? (
           <AuthView
             key={authView}
             initialMode={authView}
@@ -583,15 +600,16 @@ export default function App() {
                 {/* Left Brand Showcase (Desktop first, Mobile below the live BioHub card) */}
                 {config.bio.showcase.visible && (
                 <div className="order-2 lg:order-1 lg:col-span-7 flex flex-col items-center lg:items-start text-center lg:text-left gap-6">
-                  {/* Hero BioHub Lockup: Swoosh Wordmark | B-Chain Mark */}
+                  {/* Hero BioHub Lockup (always default BioHub logo on Link in Bio page) */}
                   <div
                     className="bio-stagger flex items-center gap-4 sm:gap-6 pt-1"
                     style={{ '--delay': '95ms' } as React.CSSProperties}
                   >
-                    <BioHubWordmark size="xl" withSwoosh />
+                    <BioHubWordmark size="xl" withSwoosh forceDefault />
                     <span className="h-12 sm:h-16 w-px bg-white/25" aria-hidden="true" />
                     <BioHubIcon
                       variant="color"
+                      forceDefault
                       className="w-12 h-12 sm:w-16 sm:h-16 lg:w-[74px] lg:h-[74px] shrink-0 drop-shadow-[0_0_24px_rgba(255,23,23,0.4)]"
                     />
                   </div>
@@ -664,242 +682,32 @@ export default function App() {
                     config.bio.showcase.visible ? 'lg:col-span-5 lg:justify-end' : 'w-full'
                   }`}
                 >
-                  <div className="relative w-full max-w-[390px]">
-                    {/* Ambient crimson-gold rim glow behind phone */}
-                    <div
-                      aria-hidden="true"
-                      className="glow-pulse absolute -inset-2 rounded-[42px] bg-[conic-gradient(from_160deg,rgba(255,23,23,0.42),rgba(255,204,0,0.22),rgba(255,23,23,0.08),rgba(255,23,23,0.42))] blur-2xl"
-                    />
-
-                    {/* Phone Frame */}
-                    <div className="relative rounded-[36px] bg-gradient-to-b from-[#16161b] via-[#09090c] to-[#060608] p-[1.5px] shadow-[0_28px_72px_rgba(0,0,0,0.85)] ring-1 ring-white/[0.08]">
-                      <div className="rounded-[34.5px] bg-[#070709] px-5 pt-4 pb-5 overflow-hidden relative">
-                        {/* Subtle top crimson sweep inside card */}
-                        <div
-                          aria-hidden="true"
-                          className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-72 h-44 rounded-full bg-[radial-gradient(circle,rgba(255,23,23,0.26)_0%,rgba(255,204,0,0.08)_45%,transparent_72%)] blur-2xl"
-                        />
-
-                        {/* Mini BioHub Navbar */}
-                        <div className="relative z-10 flex items-center justify-between gap-2 mb-5">
-                          <BioHubWordmark size="xs" withIcon />
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openAuth('login')}
-                              aria-label={user ? 'Open account' : 'Sign in'}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white/[0.05] border border-white/[0.1] hover:border-[#ff1717]/60 text-[11px] font-medium text-[#e4e4ec] transition-colors cursor-pointer"
-                            >
-                              <UserIcon className="w-3.5 h-3.5" />
-                              <span>{user ? 'Account' : 'Sign in'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={handleShareBio}
-                              aria-label="Copy BioHub link"
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white/[0.05] border border-white/[0.1] hover:border-[#ffcc00]/60 text-[11px] font-medium text-[#e4e4ec] transition-colors cursor-pointer"
-                            >
-                              {copiedLink ? (
-                                <>
-                                  <Check className="w-3.5 h-3.5 text-[#ffcc00]" />
-                                  <span className="text-[#ffcc00]">Copied</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Share2 className="w-3.5 h-3.5" />
-                                  <span>Share</span>
-                                </>
-                              )}
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Profile Identity */}
-                        <div className="relative z-10 text-center mb-6">
-                          {/* Avatar with Red-to-Gold Morphing Halo */}
-                          <div className="bio-avatar-in relative inline-flex items-center justify-center mb-4">
-                            <div
-                              aria-hidden="true"
-                              className="avatar-morph-halo absolute -inset-2 bg-[conic-gradient(from_140deg,#ff1717,#ffcc00,#ff3b3b,rgba(255,23,23,0.2),#ff1717)] opacity-75 blur-[6px]"
-                            />
-                            <div
-                              aria-hidden="true"
-                              className="avatar-morph-halo absolute -inset-[3px] bg-[conic-gradient(from_140deg,#ff1717,#ffcc00,#ff1717)] opacity-95"
-                            />
-                            <div className="relative w-24 h-24 rounded-full overflow-hidden bg-[#0a0a0c] ring-2 ring-[#070709] shadow-2xl">
-                              <img
-                                src={config.bio.avatarUrl}
-                                alt={config.bio.displayName}
-                                className="w-full h-full object-cover object-[50%_22%] scale-[1.5] origin-[10%_45%]"
-                              />
-                            </div>
-                          </div>
-
-                          <h1
-                            className="bio-stagger font-['Space_Grotesk'] text-[22px] font-bold tracking-tight text-white"
-                            style={{ '--delay': '70ms' } as React.CSSProperties}
-                          >
-                            {config.bio.displayName}
-                          </h1>
-
-                          <p
-                            className="bio-stagger mt-1 text-xs font-medium text-[#b8b8c2]"
-                            style={{ '--delay': '115ms' } as React.CSSProperties}
-                          >
-                            {roleParts.map((part, idx) => (
-                              <React.Fragment key={`${part}-${idx}`}>
-                                {idx > 0 && <span className="text-[#ffcc00] mx-1">·</span>}
-                                {part}
-                              </React.Fragment>
-                            ))}
-                          </p>
-
-                          <p
-                            className="bio-stagger mt-2.5 text-[13px] text-[#d4d4dc] leading-relaxed max-w-[290px] mx-auto"
-                            style={{ '--delay': '160ms' } as React.CSSProperties}
-                          >
-                            {config.bio.tagline}
-                          </p>
-
-                          {/* Social Icon Row */}
-                          <div
-                            className="bio-stagger flex items-center justify-center gap-2.5 mt-4"
-                            style={{ '--delay': '205ms' } as React.CSSProperties}
-                          >
-                            {config.bio.socials.tiktok && (
-                              <a
-                                href={config.bio.socials.tiktok}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label="TikTok"
-                                title="TikTok"
-                                className="w-9 h-9 rounded-full bg-white/[0.06] text-white border border-white/[0.12] hover:border-[#ff1717] hover:bg-[#ff1717] flex items-center justify-center hover:-translate-y-0.5 active:scale-95 transition-all"
-                              >
-                                <TikTokIcon className="w-4 h-4" />
-                              </a>
-                            )}
-                            {config.bio.socials.instagram && (
-                              <a
-                                href={config.bio.socials.instagram}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label="Instagram"
-                                title="Instagram"
-                                className="w-9 h-9 rounded-full bg-white/[0.06] text-white border border-white/[0.12] hover:border-[#ff1717] hover:bg-[#ff1717] flex items-center justify-center hover:-translate-y-0.5 active:scale-95 transition-all"
-                              >
-                                <InstagramIcon className="w-4 h-4" />
-                              </a>
-                            )}
-                            {config.bio.socials.whatsapp && (
-                              <a
-                                href={config.bio.socials.whatsapp}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label="WhatsApp"
-                                title="WhatsApp"
-                                className="w-9 h-9 rounded-full bg-[#ff1717] text-white border border-[#ffcc00]/55 hover:bg-[#e50914] flex items-center justify-center shadow-[0_0_14px_rgba(255,23,23,0.45)] hover:-translate-y-0.5 active:scale-95 transition-all"
-                              >
-                                <WhatsAppIcon className="w-4 h-4" />
-                              </a>
-                            )}
-                            {config.bio.socials.github && (
-                              <a
-                                href={config.bio.socials.github}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label="GitHub"
-                                title="GitHub"
-                                className="w-9 h-9 rounded-full bg-white/[0.06] text-white border border-white/[0.12] hover:border-[#ffcc00] hover:bg-[#1a1a22] flex items-center justify-center hover:-translate-y-0.5 active:scale-95 transition-all"
-                              >
-                                <GitHubIcon className="w-4 h-4" />
-                              </a>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Signature Red-to-Gold Primary CTA Button */}
-                        <div
-                          className="bio-stagger relative z-10 mb-3"
-                          style={{ '--delay': '245ms' } as React.CSSProperties}
-                        >
-                          <a
-                            href={config.bio.whatsappUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="biohub-cta-glow link-card-morph w-full group px-5 py-3.5 rounded-full flex items-center justify-between text-white font-bold text-[15px]"
-                          >
-                            <span className="relative z-10 flex items-center gap-3">
-                              <WhatsAppIcon className="w-5 h-5 shrink-0" />
-                              <span>{config.bio.whatsappLabel}</span>
-                            </span>
-                            <ArrowRight className="relative z-10 w-4 h-4 shrink-0 group-hover:translate-x-1 transition-transform" />
-                          </a>
-                        </div>
-
-                        {/* Clean Pill Action Stack */}
-                        <div className="relative z-10 space-y-2.5">
-                          {config.bio.links.map((link, index) => (
-                            <button
-                              key={link.id}
-                              type="button"
-                              style={{ '--delay': `${285 + index * 45}ms` } as React.CSSProperties}
-                              onClick={() => handleBioLinkClick(link)}
-                              className="bio-stagger link-card-morph w-full group px-4 py-2.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] hover:border-[#ff1717]/60 flex items-center justify-between text-left cursor-pointer"
-                            >
-                              <div className="flex items-center gap-3 min-w-0 relative z-10">
-                                <span className="w-8 h-8 rounded-full bg-white/[0.06] border border-white/[0.08] group-hover:border-[#ffcc00]/50 flex items-center justify-center shrink-0 transition-colors">
-                                  {getBioLinkIcon(link)}
-                                </span>
-                                <div className="min-w-0">
-                                  <div className="text-[13.5px] font-semibold text-white leading-tight truncate">
-                                    {link.title}
-                                  </div>
-                                  <div className="text-[11px] text-[#9898a6] truncate">
-                                    {link.subtitle}
-                                  </div>
-                                </div>
-                              </div>
-                              <ChevronRight className="relative z-10 w-4 h-4 shrink-0 text-[#7d7d8a] group-hover:translate-x-0.5 group-hover:text-[#ffcc00] transition-all" />
-                            </button>
-                          ))}
-                        </div>
-
-                        {/* Featured Product Mini Card (bottom of reference phone) */}
-                        {config.bio.featured.visible && (
-                        <button
-                          type="button"
-                          onClick={() => navigateToMainSection(config.bio.featured.targetSection || 'offers')}
-                          style={{ '--delay': '560ms' } as React.CSSProperties}
-                          className="bio-stagger link-card-morph relative z-10 mt-4 w-full group rounded-2xl bg-[#0e0e13] border border-white/[0.1] hover:border-[#ffcc00]/55 p-2.5 flex items-center gap-3.5 text-left cursor-pointer"
-                        >
-                          <div className="relative z-10 w-20 h-16 rounded-xl overflow-hidden shrink-0 border border-white/[0.1] bg-[#060608]">
-                            <img
-                              src={config.bio.featured.imageUrl}
-                              alt={config.bio.featured.title}
-                              className="w-full h-full object-cover object-top"
-                            />
-                          </div>
-                          <div className="relative z-10 min-w-0 flex-1">
-                            <div className="text-xs font-bold text-white leading-snug truncate">
-                              {config.bio.featured.label}
-                            </div>
-                            <div className="text-[11px] text-[#a8a8b3] truncate">
-                              {config.bio.featured.title}
-                            </div>
-                            <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#ffcc00]">
-                              <span className="italic">Discover</span>
-                              <span className="text-white/90 font-normal">more</span>
-                              <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
-                            </div>
-                          </div>
-                        </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
+                  <BioCardRenderer
+                    bio={config.bio}
+                    isSignedIn={Boolean(user)}
+                    copiedLink={copiedLink}
+                    roleParts={roleParts}
+                    socialIcons={{
+                      tiktok: <TikTokIcon className="w-4 h-4" />,
+                      instagram: <InstagramIcon className="w-4 h-4" />,
+                      whatsapp: <WhatsAppIcon className="w-4 h-4" />,
+                      whatsappLarge: <WhatsAppIcon className="w-5 h-5 shrink-0" />,
+                      github: <GitHubIcon className="w-4 h-4" />
+                    }}
+                    onOpenAccount={() => openAuth('login')}
+                    onShare={handleShareBio}
+                    onLinkClick={handleBioLinkClick}
+                    onOpenFeatured={target => navigateToMainSection(target)}
+                    getLinkIcon={getBioLinkIcon}
+                  />
                 </div>
               </div>
             </section>
+            {bioBlocks.length > 0 && (
+              <section className="relative z-10 max-w-[1120px] mx-auto px-4 sm:px-6 pb-16">
+                <BlockRenderer blocks={bioBlocks} permissions={config.permissions} />
+              </section>
+            )}
           </div>
         ) : activeView === 'main' ? (
           /* =======================================================
@@ -1404,6 +1212,11 @@ export default function App() {
                 </div>
               </Reveal>
             </section>
+            {mainBlocks.length > 0 && (
+              <section className="max-w-[1120px] mx-auto px-6 pb-20">
+                <BlockRenderer blocks={mainBlocks} permissions={config.permissions} />
+              </section>
+            )}
           </div>
         ) : (
           /* =======================================================
@@ -1412,55 +1225,119 @@ export default function App() {
           <WebsiteView
             key="website"
             config={config.website}
+            bioConfig={config.bio}
+            footerConfig={config.footer}
+            offersLabel={config.masterkit.tabLabel?.trim() || 'Offers'}
+            enabledTabs={enabledTabs}
+            onSelectTab={tab => {
+              closeOverlay();
+              setActiveView(tab);
+            }}
             onOpenMasterkit={() => navigateToMainSection()}
             onOpenBooking={() => {
               setModalTitle('Book a 30-Min Strategy Call');
               setBookingSubmitted(false);
               setModalOpen(true);
             }}
+            extraBlocks={
+              websiteBlocks.length > 0 ? (
+                <section className="max-w-[1260px] mx-auto px-5 sm:px-8 py-16">
+                  <BlockRenderer blocks={websiteBlocks} permissions={config.permissions} />
+                </section>
+              ) : undefined
+            }
           />
         )}
       </main>
 
       {/* Footer */}
-      <footer className="relative z-10 border-t border-white/[0.06] bg-[#040406]/55 backdrop-blur-md text-[#9a9aa6]">
-        <div className="max-w-[1120px] mx-auto px-6 py-8 sm:py-10">
+      <footer
+        className={`relative z-10 border-t ${
+          isWebsiteMode
+            ? 'border-[#e8e4dc] bg-[#fffdf7] text-[#525059]'
+            : 'border-white/[0.06] bg-[#040406]/55 backdrop-blur-md text-[#9a9aa6]'
+        }`}
+      >
+        <div className="max-w-[1260px] mx-auto px-6 py-8 sm:py-10">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
-            <div className="space-y-1">
-              <p className="text-sm text-white font-medium leading-relaxed">
+            <div className="space-y-2 flex flex-col items-center sm:items-start">
+              <BioHubWordmark
+                size="xs"
+                withIcon
+                forceDefault={!isCustomBrandScope}
+                variant={isWebsiteMode ? 'light' : 'color'}
+                cutoutColor={isWebsiteMode ? '#fffdf7' : '#08080b'}
+              />
+              <p
+                className={`text-sm font-medium leading-relaxed ${
+                  isWebsiteMode ? 'text-[#111114]' : 'text-white'
+                }`}
+              >
                 Built with <span aria-label="love">💕</span> by{' '}
-                <span className="text-[#ff3b3b] font-semibold">{config.footer.creditName}</span>
-                <span className="hidden sm:inline text-white/20 mx-2">|</span>
-                <span className="block sm:inline text-[#b8b8c2] font-normal mt-1 sm:mt-0">
+                <span className="text-[#ff1717] font-semibold">{config.footer.creditName}</span>
+                <span
+                  className={`hidden sm:inline mx-2 ${
+                    isWebsiteMode ? 'text-[#111114]/20' : 'text-white/20'
+                  }`}
+                >
+                  |
+                </span>
+                <span
+                  className={`block sm:inline font-normal mt-1 sm:mt-0 ${
+                    isWebsiteMode ? 'text-[#525059]' : 'text-[#b8b8c2]'
+                  }`}
+                >
                   {config.footer.poweredBy}
                 </span>
               </p>
-              <p className="text-[11px] font-medium text-[#ffcc00]">
+              <p
+                className={`text-[11px] font-medium ${
+                  isWebsiteMode ? 'text-[#b88600]' : 'text-[#ffcc00]'
+                }`}
+              >
                 {config.footer.tagline}
               </p>
             </div>
             <div className="flex flex-col sm:items-end items-center gap-1.5">
-              <p className="text-xs text-[#8a8a96] whitespace-nowrap">
-                &copy; {new Date().getFullYear()}{' '}
-                {activeView === 'bio' || overlayActive ? config.footer.copyrightName : config.footer.creditName}. All rights reserved.
+              <p
+                className={`text-xs whitespace-nowrap ${
+                  isWebsiteMode ? 'text-[#66636b]' : 'text-[#8a8a96]'
+                }`}
+              >
+                &copy; {new Date().getFullYear()} {config.footer.copyrightName || 'BioHub'}. All rights reserved.
               </p>
-              <div className="flex items-center gap-2 text-xs text-[#9a9aa6]">
+              <div
+                className={`flex items-center gap-2 text-xs ${
+                  isWebsiteMode ? 'text-[#525059]' : 'text-[#9a9aa6]'
+                }`}
+              >
                 {user ? (
                   <>
                     <button
                       type="button"
                       onClick={() => openAuth('login')}
-                      className="hover:text-white transition-colors cursor-pointer"
+                      className={`transition-colors cursor-pointer ${
+                        isWebsiteMode ? 'hover:text-[#111114]' : 'hover:text-white'
+                      }`}
                     >
                       Account
                     </button>
                     {isAdmin && (
                       <>
-                        <span aria-hidden="true" className="text-white/25">&middot;</span>
+                        <span
+                          aria-hidden="true"
+                          className={isWebsiteMode ? 'text-[#111114]/25' : 'text-white/25'}
+                        >
+                          &middot;
+                        </span>
                         <button
                           type="button"
                           onClick={openAdmin}
-                          className="text-[#ffcc00] hover:text-white transition-colors cursor-pointer"
+                          className={`transition-colors cursor-pointer font-semibold ${
+                            isWebsiteMode
+                              ? 'text-[#ff1717] hover:text-[#111114]'
+                              : 'text-[#ffcc00] hover:text-white'
+                          }`}
                         >
                           Admin
                         </button>
@@ -1472,20 +1349,30 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => openAuth('login')}
-                      className="hover:text-white transition-colors cursor-pointer"
+                      className={`transition-colors cursor-pointer ${
+                        isWebsiteMode ? 'hover:text-[#111114]' : 'hover:text-white'
+                      }`}
                     >
                       Sign in
                     </button>
-                    <span aria-hidden="true" className="text-white/25">&middot;</span>
+                    <span
+                      aria-hidden="true"
+                      className={isWebsiteMode ? 'text-[#111114]/25' : 'text-white/25'}
+                    >
+                      &middot;
+                    </span>
                     <button
                       type="button"
                       onClick={() => openAuth('signup')}
-                      className="hover:text-[#ffcc00] transition-colors cursor-pointer"
+                      className={`transition-colors cursor-pointer ${
+                        isWebsiteMode ? 'hover:text-[#ff1717]' : 'hover:text-[#ffcc00]'
+                      }`}
                     >
                       Create account
                     </button>
                   </>
                 )}
+                <PWAInstallButton className="ml-1" />
               </div>
             </div>
           </div>
@@ -1499,6 +1386,57 @@ export default function App() {
           )}
         </div>
       </footer>
+
+      <OfflineIndicator />
+
+      {/* Viewport-Sticky Animated Floating WhatsApp Overlay */}
+      {!overlayActive && !modalOpen && (config.bio.whatsappUrl || config.bio.socials.whatsapp) && (
+        <a
+          href={config.bio.whatsappUrl || config.bio.socials.whatsapp}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Chat on WhatsApp"
+          title="Chat on WhatsApp"
+          className="fixed bottom-5 right-5 sm:bottom-7 sm:right-7 z-50 group flex items-center gap-2.5 focus:outline-none"
+        >
+          {/* Hover-reveal label pill */}
+          <span
+            className={`hidden sm:inline-flex items-center px-3.5 py-2 rounded-full text-xs font-semibold shadow-lg opacity-0 translate-x-2 pointer-events-none group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0 transition-all duration-200 whitespace-nowrap ${
+              isWebsiteMode
+                ? 'bg-[#111114] text-white border border-black/10'
+                : 'bg-[#141418] text-white border border-white/15'
+            }`}
+          >
+            Chat on WhatsApp
+          </span>
+
+          {/* Floating animated button with expanding sonar rings */}
+          <span className="wa-float relative flex items-center justify-center w-14 h-14 sm:w-[60px] sm:h-[60px] shrink-0">
+            <span
+              aria-hidden="true"
+              className="wa-sonar absolute inset-0 rounded-full bg-[#25d366]/45"
+            />
+            <span
+              aria-hidden="true"
+              className="wa-sonar-delay absolute inset-0 rounded-full bg-[#25d366]/35"
+            />
+            <span className="relative w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-full bg-[#25d366] hover:bg-[#1ebe5b] text-white shadow-[0_12px_32px_rgba(37,211,102,0.48)] flex items-center justify-center transition-transform duration-200 group-hover:scale-105 group-active:scale-95">
+              <svg
+                viewBox="0 0 24 24"
+                className="w-7 h-7 sm:w-8 sm:h-8"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.39-1.48-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.6.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51-.17-.01-.37-.01-.57-.01-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48 0 1.46 1.07 2.88 1.21 3.07.15.2 2.1 3.2 5.08 4.49.71.3 1.26.49 1.69.62.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.13-.27-.2-.57-.35zM12.04 2C6.52 2 2.04 6.48 2.04 12c0 1.77.46 3.45 1.28 4.92L2 22l5.25-1.38A9.94 9.94 0 0 0 12.04 22C17.56 22 22.04 17.52 22.04 12S17.56 2 12.04 2zm0 18.18c-1.56 0-3.01-.45-4.24-1.23l-.3-.19-3.12.82.83-3.04-.2-.31A8.16 8.16 0 0 1 3.86 12c0-4.51 3.67-8.18 8.18-8.18 4.51 0 8.18 3.67 8.18 8.18 0 4.51-3.67 8.18-8.18 8.18z" />
+              </svg>
+              <span
+                aria-hidden="true"
+                className="absolute bottom-1 right-1 w-2.5 h-2.5 rounded-full bg-white ring-2 ring-[#25d366]"
+              />
+            </span>
+          </span>
+        </a>
+      )}
 
       {/* Consultation Modal */}
       {modalOpen && (
@@ -1584,5 +1522,6 @@ export default function App() {
         </div>
       )}
     </div>
+    </BrandLogoProvider>
   );
 }

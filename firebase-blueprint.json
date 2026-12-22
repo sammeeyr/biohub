@@ -81,6 +81,18 @@
           "type": "object",
           "description": "Editable global footer credits and tagline."
         },
+        "blocks": {
+          "type": "array",
+          "description": "Ordered responsive content blocks (up to 40) displayed on Links, Masterkit, or Website."
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Admin-controlled feature permissions including allowCustomHtml."
+        },
+        "branding": {
+          "type": "object",
+          "description": "Pro-exclusive custom website logo URL and optional inherited brand theme colors (primaryColor, secondaryColor, inheritTheme)."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -95,6 +107,45 @@
         }
       },
       "required": ["tabs", "bio", "masterkit", "website", "footer", "updatedAt", "updatedBy"]
+    },
+    "LeadSubmission": {
+      "title": "Lead Submission",
+      "description": "Visitor inquiry captured by a Lead Form block (PII; admin-read only).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160, "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" },
+        "message": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "sourceBlockId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "message", "sourceBlockId", "createdAt"]
+    },
+    "NewsletterSubscriber": {
+      "title": "Newsletter Subscriber",
+      "description": "Visitor email opt-in captured by a Newsletter Form block (PII; admin-read only).",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160, "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" },
+        "sourceBlockId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "sourceBlockId", "createdAt"]
+    },
+    "BookingRequest": {
+      "title": "Booking Request",
+      "description": "Consultation booking captured by a Booking Widget block (PII; admin-read only).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160, "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "slot": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "sourceBlockId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "date", "slot", "notes", "sourceBlockId", "createdAt"]
     }
   },
   "firestore": {
@@ -109,6 +160,18 @@
     "/siteConfig/{docId}": {
       "schema": { "$ref": "#/entities/SiteConfig" },
       "description": "Publicly readable live site configuration document (`live`), writable strictly by verified admins."
+    },
+    "/leadSubmissions/{docId}": {
+      "schema": { "$ref": "#/entities/LeadSubmission" },
+      "description": "Write-only public lead capture; readable and deletable strictly by verified admins."
+    },
+    "/newsletterSubscribers/{docId}": {
+      "schema": { "$ref": "#/entities/NewsletterSubscriber" },
+      "description": "Write-only public newsletter opt-ins; readable and deletable strictly by verified admins."
+    },
+    "/bookingRequests/{docId}": {
+      "schema": { "$ref": "#/entities/BookingRequest" },
+      "description": "Write-only public booking requests; readable and deletable strictly by verified admins."
     }
   }
 }

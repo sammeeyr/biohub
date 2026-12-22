@@ -70,9 +70,31 @@ service cloud.firestore {
         (tabs.bio || tabs.main || tabs.website);
     }
 
+    function isValidPermissionsMap(perms) {
+      return perms is map &&
+        perms.keys().hasAll(['allowCustomHtml']) &&
+        perms.keys().hasOnly(['allowCustomHtml']) &&
+        perms.allowCustomHtml is bool;
+    }
+
+    function isValidHexColor(value) {
+      return value is string && value.size() == 7 && value.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidBrandingMap(branding) {
+      return branding is map &&
+        branding.keys().hasAll(['customLogoUrl', 'inheritTheme', 'primaryColor', 'secondaryColor']) &&
+        branding.keys().hasOnly(['customLogoUrl', 'inheritTheme', 'primaryColor', 'secondaryColor']) &&
+        branding.customLogoUrl is string &&
+        branding.customLogoUrl.size() <= 140000 &&
+        branding.inheritTheme is bool &&
+        isValidHexColor(branding.primaryColor) &&
+        isValidHexColor(branding.secondaryColor);
+    }
+
     function isValidSiteConfig(data) {
       return data.keys().hasAll(['tabs', 'bio', 'masterkit', 'website', 'footer', 'updatedAt', 'updatedBy']) &&
-        data.keys().hasOnly(['tabs', 'bio', 'masterkit', 'website', 'footer', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['tabs', 'bio', 'masterkit', 'website', 'footer', 'blocks', 'permissions', 'branding', 'updatedAt', 'updatedBy']) &&
         isValidTabsMap(data.tabs) &&
         data.bio is map &&
         data.bio.size() <= 20 &&
@@ -94,10 +116,43 @@ service cloud.firestore {
         data.website.testimonials.size() <= 6 &&
         data.footer is map &&
         data.footer.size() <= 10 &&
+        (!('blocks' in data) || (data.blocks is list && data.blocks.size() <= 40)) &&
+        (!('permissions' in data) || isValidPermissionsMap(data.permissions)) &&
+        (!('branding' in data) || isValidBrandingMap(data.branding)) &&
         data.updatedAt is timestamp &&
         data.updatedBy is string &&
         isValidId(data.updatedBy) &&
         data.updatedBy == request.auth.uid;
+    }
+
+    function isValidLead(data) {
+      return data.keys().hasAll(['name', 'email', 'message', 'sourceBlockId', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'email', 'message', 'sourceBlockId', 'createdAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        isValidEmail(data.email) &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 1200 &&
+        data.sourceBlockId is string && data.sourceBlockId.size() >= 1 && data.sourceBlockId.size() <= 80 &&
+        data.createdAt == request.time;
+    }
+
+    function isValidNewsletter(data) {
+      return data.keys().hasAll(['email', 'sourceBlockId', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'sourceBlockId', 'createdAt']) &&
+        isValidEmail(data.email) &&
+        data.sourceBlockId is string && data.sourceBlockId.size() >= 1 && data.sourceBlockId.size() <= 80 &&
+        data.createdAt == request.time;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll(['name', 'email', 'date', 'slot', 'notes', 'sourceBlockId', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'email', 'date', 'slot', 'notes', 'sourceBlockId', 'createdAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        isValidEmail(data.email) &&
+        data.date is string && data.date.size() >= 8 && data.date.size() <= 20 &&
+        data.slot is string && data.slot.size() >= 1 && data.slot.size() <= 40 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.sourceBlockId is string && data.sourceBlockId.size() >= 1 && data.sourceBlockId.size() <= 80 &&
+        data.createdAt == request.time;
     }
 
     // Strictly private user profile collection (PII isolated to owner only; list forbidden)
@@ -148,9 +203,30 @@ service cloud.firestore {
         isAdmin() &&
         isValidSiteConfig(incoming()) &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['tabs', 'bio', 'masterkit', 'website', 'footer', 'updatedAt', 'updatedBy']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['tabs', 'bio', 'masterkit', 'website', 'footer', 'blocks', 'permissions', 'branding', 'updatedAt', 'updatedBy']);
 
       allow delete: if false;
+    }
+
+    // Write-only public Lead Form submissions (PII strictly isolated to verified admins)
+    match /leadSubmissions/{docId} {
+      allow get, list, delete: if isValidId(docId) && isAdmin();
+      allow create: if isValidId(docId) && isValidLead(incoming());
+      allow update: if false;
+    }
+
+    // Write-only public Newsletter signups (PII strictly isolated to verified admins)
+    match /newsletterSubscribers/{docId} {
+      allow get, list, delete: if isValidId(docId) && isAdmin();
+      allow create: if isValidId(docId) && isValidNewsletter(incoming());
+      allow update: if false;
+    }
+
+    // Write-only public Booking requests (PII strictly isolated to verified admins)
+    match /bookingRequests/{docId} {
+      allow get, list, delete: if isValidId(docId) && isAdmin();
+      allow create: if isValidId(docId) && isValidBooking(incoming());
+      allow update: if false;
     }
   }
 }

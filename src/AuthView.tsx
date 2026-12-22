@@ -529,7 +529,7 @@ export default function AuthView({
                     onClick={() => onNavigateTab('main')}
                     className="py-2 rounded-full bg-white/[0.05] border border-white/[0.1] text-xs font-semibold text-white hover:border-[#ff1717]/60 cursor-pointer"
                   >
-                    Masterkit
+                    Offers
                   </button>
                   <button
                     type="button"

@@ -19,6 +19,8 @@ import {
   SiteConfig,
   mergeSiteConfig
 } from './siteConfig';
+import { MAX_CONTENT_BLOCKS, normalizeBlocks } from './blocks';
+import { mergeBranding } from './brandTheme';
 
 export const SITE_CONFIG_BOUNDS = {
   bioLinks: 12,
@@ -42,6 +44,7 @@ function sanitizeForWrite(next: SiteConfig): SiteConfig {
   return {
     tabs,
     bio: {
+      templateId: next.bio.templateId || 'obsidian-pro',
       displayName: next.bio.displayName.trim(),
       roles: next.bio.roles.trim(),
       tagline: next.bio.tagline.trim(),
@@ -76,6 +79,8 @@ function sanitizeForWrite(next: SiteConfig): SiteConfig {
       }
     },
     masterkit: {
+      tabLabel: (next.masterkit.tabLabel || 'Offers').trim().slice(0, 24) || 'Offers',
+      offerType: next.masterkit.offerType || 'digital-product',
       kicker: next.masterkit.kicker.trim(),
       headline: next.masterkit.headline.trim(),
       headlineAccent: next.masterkit.headlineAccent.trim(),
@@ -133,7 +138,12 @@ function sanitizeForWrite(next: SiteConfig): SiteConfig {
       poweredBy: next.footer.poweredBy.trim(),
       tagline: next.footer.tagline.trim(),
       copyrightName: next.footer.copyrightName.trim()
-    }
+    },
+    blocks: normalizeBlocks(next.blocks).slice(0, MAX_CONTENT_BLOCKS),
+    permissions: {
+      allowCustomHtml: Boolean(next.permissions?.allowCustomHtml)
+    },
+    branding: mergeBranding(next.branding)
   };
 }
 
@@ -143,6 +153,7 @@ export function useSiteConfig(user: User | null, authReady: boolean) {
   const [hasLiveDoc, setHasLiveDoc] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [hasAdminDoc, setHasAdminDoc] = useState(false);
+  const [userPlan, setUserPlan] = useState<'free' | 'pro'>('free');
 
   // Real-time public subscription to the single live configuration document
   useEffect(() => {
@@ -223,11 +234,35 @@ export function useSiteConfig(user: User | null, authReady: boolean) {
     };
   }, [authReady, user]);
 
+  // Read private user profile plan flag for paid-exclusive feature gating
+  useEffect(() => {
+    let active = true;
+    if (!authReady || !user || !user.emailVerified) {
+      setUserPlan('free');
+      return;
+    }
+    getDoc(doc(db, 'users', user.uid))
+      .then(snap => {
+        if (!active) return;
+        const data = snap.exists() ? (snap.data() as { plan?: unknown; isPro?: unknown }) : null;
+        const paid =
+          data?.plan === 'pro' || data?.plan === 'paid' || data?.isPro === true;
+        setUserPlan(paid ? 'pro' : 'free');
+      })
+      .catch(() => {
+        if (active) setUserPlan('free');
+      });
+    return () => {
+      active = false;
+    };
+  }, [authReady, user]);
+
   const isAdmin = Boolean(
     user &&
       user.emailVerified &&
       (user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase() || hasAdminDoc)
   );
+  const isPaidUser = isAdmin || userPlan === 'pro';
 
   const publishConfig = useCallback(
     async (next: SiteConfig) => {
@@ -243,6 +278,9 @@ export function useSiteConfig(user: User | null, authReady: boolean) {
           masterkit: clean.masterkit,
           website: clean.website,
           footer: clean.footer,
+          blocks: clean.blocks,
+          permissions: clean.permissions,
+          branding: clean.branding,
           updatedAt: serverTimestamp(),
           updatedBy: user.uid
         });
@@ -259,6 +297,7 @@ export function useSiteConfig(user: User | null, authReady: boolean) {
     hasLiveDoc,
     lastSyncedAt,
     isAdmin,
+    isPaidUser,
     publishConfig
   };
 }

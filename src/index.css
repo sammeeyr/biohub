@@ -4,8 +4,30 @@
    Core Motion Curves & Transitions
    ------------------------------------------- */
 :root {
+  --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+  --font-sans: 'Instrument Sans', system-ui, sans-serif;
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-snap: cubic-bezier(0.32, 0.72, 0, 1);
+  --brand-primary: #ff1717;
+  --brand-primary-hover: #dc1212;
+  --brand-primary-soft: rgba(255, 23, 23, 0.09);
+  --brand-primary-soft-strong: rgba(255, 23, 23, 0.18);
+  --brand-primary-glow: rgba(255, 23, 23, 0.32);
+  --brand-on-primary: #ffffff;
+  --brand-secondary: #ffcc00;
+  --brand-secondary-ink: #b88600;
+}
+
+body {
+  font-family: var(--font-sans);
+}
+
+.font-\[\'Space_Grotesk\'\] {
+  font-family: var(--font-display);
+}
+
+.font-\[\'Inter\'\,system-ui\,sans-serif\] {
+  font-family: var(--font-sans);
 }
 
 /* -------------------------------------------
@@ -206,29 +228,111 @@
   transform: translate3d(0, 0, 0) scale(0.985);
 }
 
-/* Signature BioHub red-to-gold primary CTA */
+/* Signature BioHub primary-to-secondary CTA */
 .biohub-cta-glow {
-  background: linear-gradient(90deg, #ff1717 0%, #e50914 68%, #ff3b17 100%);
+  background: linear-gradient(
+    90deg,
+    var(--brand-primary) 0%,
+    var(--brand-primary-hover) 68%,
+    var(--brand-primary) 100%
+  );
+  color: var(--brand-on-primary);
   box-shadow:
-    -3px 0 18px rgba(255, 204, 0, 0.35),
-    0 8px 28px rgba(255, 23, 23, 0.42);
-  border-left: 2px solid #ffd21a;
+    -3px 0 18px color-mix(in srgb, var(--brand-secondary) 35%, transparent),
+    0 8px 28px var(--brand-primary-glow);
+  border-left: 2px solid var(--brand-secondary);
 }
 
 .biohub-cta-glow:hover {
   box-shadow:
-    -4px 0 24px rgba(255, 204, 0, 0.55),
-    0 12px 34px rgba(255, 23, 23, 0.55);
+    -4px 0 24px color-mix(in srgb, var(--brand-secondary) 55%, transparent),
+    0 12px 34px color-mix(in srgb, var(--brand-primary) 52%, transparent);
 }
 
-/* Subtle crimson-gold diagonal ribbon light behind the hero */
+/* Subtle diagonal ribbon light behind the hero */
 .biohub-arc-glow {
   background: radial-gradient(
     ellipse 58% 48% at 72% 40%,
-    rgba(255, 23, 23, 0.24) 0%,
-    rgba(255, 196, 0, 0.1) 38%,
+    color-mix(in srgb, var(--brand-primary) 24%, transparent) 0%,
+    color-mix(in srgb, var(--brand-secondary) 10%, transparent) 38%,
     transparent 72%
   );
+}
+
+/* Global custom-logo theme inheritance (active only when user selects "Inherit colors") */
+html[data-brand-theme='custom'] .bg-\[\#ff1717\] {
+  background-color: var(--brand-primary);
+  color: var(--brand-on-primary);
+}
+html[data-brand-theme='custom'] .hover\:bg-\[\#dc1212\]:hover,
+html[data-brand-theme='custom'] .hover\:bg-\[\#df1313\]:hover,
+html[data-brand-theme='custom'] .hover\:bg-\[\#e50914\]:hover,
+html[data-brand-theme='custom'] .hover\:bg-\[\#e01212\]:hover,
+html[data-brand-theme='custom'] .hover\:bg-\[\#ff1717\]:hover {
+  background-color: var(--brand-primary-hover);
+  color: var(--brand-on-primary);
+}
+html[data-brand-theme='custom'] .text-\[\#ff1717\],
+html[data-brand-theme='custom'] .hover\:text-\[\#ff1717\]:hover,
+html[data-brand-theme='custom'] .group:hover .group-hover\:text-\[\#ff1717\] {
+  color: var(--brand-primary);
+}
+html[data-brand-theme='custom'] .border-\[\#ff1717\],
+html[data-brand-theme='custom'] .hover\:border-\[\#ff1717\]:hover,
+html[data-brand-theme='custom'] .focus\:border-\[\#ff1717\]:focus {
+  border-color: var(--brand-primary);
+}
+html[data-brand-theme='custom'] .border-\[\#ff1717\]\/15 {
+  border-color: color-mix(in srgb, var(--brand-primary) 18%, transparent);
+}
+html[data-brand-theme='custom'] .border-\[\#ff1717\]\/20 {
+  border-color: color-mix(in srgb, var(--brand-primary) 22%, transparent);
+}
+html[data-brand-theme='custom'] .border-\[\#ff1717\]\/25 {
+  border-color: color-mix(in srgb, var(--brand-primary) 28%, transparent);
+}
+html[data-brand-theme='custom'] .border-\[\#ff1717\]\/30 {
+  border-color: color-mix(in srgb, var(--brand-primary) 32%, transparent);
+}
+html[data-brand-theme='custom'] .border-\[\#ff1717\]\/40,
+html[data-brand-theme='custom'] .hover\:border-\[\#ff1717\]\/40:hover,
+html[data-brand-theme='custom'] .hover\:border-\[\#ff1717\]\/45:hover {
+  border-color: color-mix(in srgb, var(--brand-primary) 45%, transparent);
+}
+html[data-brand-theme='custom'] .bg-\[\#fff1f1\],
+html[data-brand-theme='custom'] .bg-\[\#fff8f6\] {
+  background-color: var(--brand-primary-soft);
+}
+html[data-brand-theme='custom'] .hover\:bg-\[\#ffe1e1\]:hover,
+html[data-brand-theme='custom'] .hover\:bg-\[\#fff3f3\]:hover {
+  background-color: var(--brand-primary-soft-strong);
+}
+html[data-brand-theme='custom'] .bg-\[\#ff1717\]\/15,
+html[data-brand-theme='custom'] .bg-\[\#ff1717\]\/20,
+html[data-brand-theme='custom'] .bg-\[\#ff1717\]\/25 {
+  background-color: color-mix(in srgb, var(--brand-primary) 20%, transparent);
+}
+html[data-brand-theme='custom'] .text-\[\#ffcc00\] {
+  color: var(--brand-secondary);
+}
+html[data-brand-theme='custom'] .bg-\[\#ffcc00\] {
+  background-color: var(--brand-secondary);
+}
+html[data-brand-theme='custom'] .text-\[\#d99b00\],
+html[data-brand-theme='custom'] .text-\[\#b88600\] {
+  color: var(--brand-secondary-ink);
+}
+html[data-brand-theme='custom'] .from-\[\#ff1717\] {
+  --tw-gradient-from: var(--brand-primary);
+}
+html[data-brand-theme='custom'] .via-\[\#ff4d4d\] {
+  --tw-gradient-via: var(--brand-primary);
+}
+html[data-brand-theme='custom'] .to-\[\#ffcc00\] {
+  --tw-gradient-to: var(--brand-secondary);
+}
+html[data-brand-theme='custom'] .via-\[\#ffcc00\] {
+  --tw-gradient-via: var(--brand-secondary);
 }
 
 /* Respect reduced motion preferences */
@@ -402,5 +506,87 @@
 
   .accordion-grid {
     transition: none !important;
+  }
+}
+
+/* -------------------------------------------
+   Admin Panel Animated Sidebar & Drawer
+   ------------------------------------------- */
+.admin-sidebar {
+  transition: width 260ms var(--ease-spring);
+}
+
+.admin-drawer {
+  transform: translate3d(-100%, 0, 0);
+  transition: transform 280ms var(--ease-spring);
+  will-change: transform;
+}
+
+.admin-drawer[data-open='true'] {
+  transform: translate3d(0, 0, 0);
+}
+
+.admin-drawer-backdrop {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
+
+.admin-drawer-backdrop[data-open='true'] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-sidebar,
+  .admin-drawer,
+  .admin-drawer-backdrop {
+    transition: none !important;
+  }
+}
+
+/* -------------------------------------------
+   Sticky Floating WhatsApp Overlay Animation
+   ------------------------------------------- */
+@keyframes waFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+@keyframes waSonar {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  80%, 100% {
+    transform: scale(1.62);
+    opacity: 0;
+  }
+}
+
+.wa-float {
+  animation: waFloat 3.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.wa-sonar {
+  animation: waSonar 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.wa-sonar-delay {
+  animation: waSonar 2.6s cubic-bezier(0.22, 1, 0.36, 1) 1.3s infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wa-float,
+  .wa-sonar,
+  .wa-sonar-delay {
+    animation: none !important;
   }
 }

@@ -12,17 +12,32 @@ import {
   AlertCircle,
   Eye,
   EyeOff,
+  Globe,
   Image as ImageIcon,
+  Inbox,
+  LayoutDashboard,
+  LayoutGrid,
+  Link2,
   Lock,
+  LogOut,
+  Menu,
+  Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RotateCcw,
   Save,
+  Settings,
+  Shield,
+  SlidersHorizontal,
   Trash2,
-  Upload
+  Upload,
+  User as UserIcon,
+  X
 } from 'lucide-react';
-import { User } from 'firebase/auth';
+import { User, signOut } from 'firebase/auth';
 import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
-import { storage } from './firebase';
+import { auth, storage } from './firebase';
 import {
   BUILTIN_ASSETS,
   BioLinkItem,
@@ -38,9 +53,35 @@ import {
   TestimonialItem
 } from './siteConfig';
 import { SITE_CONFIG_BOUNDS } from './useSiteConfig';
-import { BioHubWordmark } from './BioHubLogo';
+import { BioHubIcon, BioHubWordmark, BrandLogoProvider } from './BioHubLogo';
+import AdminBrandingSection from './AdminBrandingSection';
+import BlocksBuilder from './BlocksBuilder';
+import SubmissionsInbox from './SubmissionsInbox';
+import BioTemplateGallery from './BioTemplateGallery';
+import {
+  BioTemplateId,
+  BioTemplateSpec,
+  OFFER_TYPE_OPTIONS,
+  OfferType
+} from './bioTemplates';
+import ProfileSettings, {
+  AdminPreferences,
+  loadAdminPreferences,
+  saveAdminPreferences
+} from './ProfileSettings';
+import { PWAInstallButton } from './PWAControls';
+import AdminDashboardOverview from './AdminDashboardOverview';
 
-type AdminSection = 'tabs' | 'bio' | 'masterkit' | 'website';
+type AdminSection =
+  | 'overview'
+  | 'branding'
+  | 'tabs'
+  | 'blocks'
+  | 'bio'
+  | 'masterkit'
+  | 'website'
+  | 'inbox'
+  | 'profile';
 
 interface AdminPanelProps {
   config: SiteConfig;
@@ -49,8 +90,10 @@ interface AdminPanelProps {
   user: User | null;
   authReady: boolean;
   isAdmin: boolean;
+  isPaidUser: boolean;
   onPublish: (next: SiteConfig) => Promise<void>;
   onOpenAuth: (mode: 'login' | 'signup') => void;
+  onUserUpdated?: () => void;
   onClose: () => void;
 }
 
@@ -189,21 +232,42 @@ export default function AdminPanel({
   user,
   authReady,
   isAdmin,
+  isPaidUser,
   onPublish,
   onOpenAuth,
+  onUserUpdated,
   onClose
 }: AdminPanelProps) {
-  const [section, setSection] = useState<AdminSection>('tabs');
+  const [prefs, setPrefs] = useState<AdminPreferences>(() => loadAdminPreferences());
+  const [section, setSection] = useState<AdminSection>(() => loadAdminPreferences().defaultSection);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
+    () => loadAdminPreferences().sidebarCollapsed
+  );
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [draft, setDraft] = useState<SiteConfig>(() => cloneConfig(config));
   const [dirty, setDirty] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [status, setStatus] = useState<{ type: 'ok' | 'error'; msg: string } | null>(null);
+
+  const handleUpdatePrefs = (next: AdminPreferences) => {
+    setPrefs(next);
+    saveAdminPreferences(next);
+  };
 
   useEffect(() => {
     if (!dirty) {
       setDraft(cloneConfig(config));
     }
   }, [config, dirty]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileMenuOpen]);
 
   const mutate = (updater: (prev: SiteConfig) => SiteConfig) => {
     setDraft(prev => updater(prev));
@@ -381,126 +445,401 @@ export default function AdminPanel({
     );
   }
 
-  const navItems: { key: AdminSection; label: string }[] = [
-    { key: 'tabs', label: 'Tabs & Footer' },
-    { key: 'bio', label: 'BioHub' },
-    { key: 'masterkit', label: 'Masterkit' },
-    { key: 'website', label: 'Website' }
+  const navGroups: {
+    heading: string;
+    items: { key: AdminSection; label: string; icon: React.ComponentType<{ className?: string }> }[];
+  }[] = [
+    {
+      heading: 'Workspace',
+      items: [
+        { key: 'overview', label: 'Overview', icon: LayoutDashboard },
+        { key: 'branding', label: 'Branding', icon: Palette },
+        { key: 'tabs', label: 'Tabs & Footer', icon: SlidersHorizontal },
+        { key: 'blocks', label: 'Blocks (25)', icon: LayoutGrid },
+        { key: 'inbox', label: 'Inbox', icon: Inbox }
+      ]
+    },
+    {
+      heading: 'Site pages',
+      items: [
+        { key: 'bio', label: 'BioHub', icon: Link2 },
+        { key: 'masterkit', label: 'Offers', icon: Shield },
+        { key: 'website', label: 'Website', icon: Globe }
+      ]
+    },
+    {
+      heading: 'Account',
+      items: [{ key: 'profile', label: 'Profile settings', icon: Settings }]
+    }
   ];
 
+  const allNavItems = navGroups.flatMap(g => g.items);
+  const activeNavItem = allNavItems.find(item => item.key === section) ?? allNavItems[0];
+
   const tabMeta: { key: TabKey; label: string; desc: string }[] = [
-    { key: 'bio', label: 'Links (BioHub)', desc: 'Profile card, quick links & brand showcase.' },
-    { key: 'main', label: 'Masterkit', desc: 'Security audit score, offers & FAQ page.' },
+    { key: 'bio', label: 'Links (BioHub)', desc: 'Profile card, templates, quick links & showcase.' },
+    { key: 'main', label: draft.masterkit.tabLabel || 'Offers', desc: 'Offer type, deals, interactive score & FAQ page.' },
     { key: 'website', label: 'Website', desc: 'Services, live project snapshots & testimonials.' }
   ];
 
+  const displayName = user?.displayName || user?.email?.split('@')[0] || 'Admin';
+  const initials = displayName
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(p => p[0]?.toUpperCase() ?? '')
+    .join('');
+
+  const selectSection = (key: AdminSection) => {
+    setSection(key);
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const renderSidebarContent = (collapsed: boolean, isMobileDrawer = false) => (
+    <div className="flex flex-col h-full select-none">
+      {/* Sidebar Brand Header */}
+      <div
+        className={`h-16 px-4 flex items-center border-b border-white/[0.07] shrink-0 ${
+          collapsed ? 'justify-center' : 'justify-between gap-2'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          title="Back to BioHub site"
+          className="flex items-center gap-2.5 min-w-0 cursor-pointer focus:outline-none"
+        >
+          {collapsed ? (
+            <BioHubIcon className="w-8 h-8 shrink-0" />
+          ) : (
+            <BioHubWordmark size="xs" withIcon />
+          )}
+        </button>
+
+        {isMobileDrawer ? (
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="Close navigation menu"
+            className="p-2 rounded-lg text-[#9a9aa6] hover:text-white hover:bg-white/[0.06] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        ) : !collapsed ? (
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed(true)}
+            aria-label="Collapse sidebar"
+            title="Collapse sidebar"
+            className="p-1.5 rounded-lg text-[#9a9aa6] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+          >
+            <PanelLeftClose className="w-4 h-4" />
+          </button>
+        ) : null}
+      </div>
+
+      {/* Navigation Groups */}
+      <nav aria-label="Admin navigation" className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+        {navGroups.map(group => (
+          <div key={group.heading} className="space-y-1">
+            {!collapsed && (
+              <div className="px-2.5 pb-1 text-[11px] font-medium text-[#757582]">
+                {group.heading}
+              </div>
+            )}
+            {group.items.map(item => {
+              const Icon = item.icon;
+              const isActive = section === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => selectSection(item.key)}
+                  title={collapsed ? item.label : undefined}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`group relative w-full flex items-center rounded-lg text-sm font-medium transition-all duration-150 cursor-pointer ${
+                    collapsed ? 'justify-center h-10 px-0' : 'gap-2.5 px-2.5 py-2'
+                  } ${
+                    isActive
+                      ? 'bg-[#ff1717]/15 text-white'
+                      : 'text-[#a8a8b5] hover:text-white hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <Icon
+                    className={`w-[18px] h-[18px] shrink-0 transition-colors ${
+                      isActive ? 'text-[#ff3b3b]' : 'text-[#8e8e9c] group-hover:text-white'
+                    }`}
+                  />
+                  {!collapsed && (
+                    <span className="flex items-center justify-between gap-2 flex-1 min-w-0">
+                      <span className="truncate whitespace-nowrap">{item.label}</span>
+                      {item.key === 'branding' && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#ffcc00]/15 border border-[#ffcc00]/35 text-[9px] font-bold uppercase tracking-wider text-[#ffcc00] shrink-0">
+                          Pro
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+
+      {/* Expand Toggle (when collapsed on desktop) + Utility Links */}
+      <div className="p-3 border-t border-white/[0.07] space-y-2 shrink-0">
+        {!isMobileDrawer && collapsed && (
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed(false)}
+            aria-label="Expand sidebar"
+            title="Expand sidebar"
+            className="w-full h-9 flex items-center justify-center rounded-lg text-[#9a9aa6] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+          >
+            <PanelLeftOpen className="w-4 h-4" />
+          </button>
+        )}
+
+        <div className={collapsed ? 'flex justify-center' : ''}>
+          <PWAInstallButton compact={collapsed} className={collapsed ? '' : 'w-full'} />
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          title={collapsed ? 'View live site' : undefined}
+          className={`w-full flex items-center rounded-lg text-xs font-medium text-[#b4b4c0] hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer ${
+            collapsed ? 'justify-center h-9 px-0' : 'gap-2 px-2.5 py-2'
+          }`}
+        >
+          <ArrowLeft className="w-4 h-4 shrink-0" />
+          {!collapsed && <span className="whitespace-nowrap">View live site</span>}
+        </button>
+
+        {/* Admin User Footer */}
+        <div
+          className={`pt-2 border-t border-white/[0.07] flex items-center ${
+            collapsed ? 'justify-center' : 'justify-between gap-2'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => selectSection('profile')}
+            title={collapsed ? `${displayName} · Profile settings` : 'Open profile settings'}
+            className={`flex items-center min-w-0 rounded-lg p-1 -m-1 hover:bg-white/[0.05] transition-colors cursor-pointer ${
+              collapsed ? '' : 'gap-2.5 flex-1 text-left'
+            }`}
+          >
+            <div className="w-8 h-8 rounded-full bg-[#1c1c25] border border-white/[0.1] overflow-hidden flex items-center justify-center shrink-0">
+              {user?.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={displayName}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="text-[11px] font-semibold text-white">
+                  {initials || <UserIcon className="w-3.5 h-3.5" />}
+                </span>
+              )}
+            </div>
+            {!collapsed && (
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-white truncate">{displayName}</div>
+                <div className="text-[11px] text-[#8a8a96] truncate">{user?.email}</div>
+              </div>
+            )}
+          </button>
+
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={async () => {
+                await signOut(auth);
+                onClose();
+              }}
+              aria-label="Sign out"
+              title="Sign out"
+              className="p-1.5 rounded-lg text-[#8a8a96] hover:text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
   return (
-    <div className="min-h-[calc(100vh-4rem)] pb-20 animate-view-morph">
-      {/* Compact Sticky Back-Office Action Bar */}
-      <div className="sticky top-16 z-40 bg-[#07070a]/95 backdrop-blur-xl border-b border-white/[0.08]">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div className="min-h-screen flex bg-[#060609] text-white">
+      {/* Desktop Animated Collapsible Sidebar */}
+      <aside
+        className={`admin-sidebar hidden lg:block sticky top-0 h-screen bg-[#0a0a0f] border-r border-white/[0.07] shrink-0 overflow-hidden ${
+          sidebarCollapsed ? 'w-[72px]' : 'w-[252px]'
+        }`}
+      >
+        {renderSidebarContent(sidebarCollapsed, false)}
+      </aside>
+
+      {/* Mobile Drawer Backdrop */}
+      <div
+        data-open={mobileMenuOpen ? 'true' : 'false'}
+        onClick={() => setMobileMenuOpen(false)}
+        className="admin-drawer-backdrop fixed inset-0 z-50 bg-black/70 backdrop-blur-sm lg:hidden"
+        aria-hidden="true"
+      />
+
+      {/* Mobile Animated Slide-In Sidebar */}
+      <aside
+        data-open={mobileMenuOpen ? 'true' : 'false'}
+        aria-label="Mobile admin menu"
+        className="admin-drawer fixed inset-y-0 left-0 z-[60] w-[264px] max-w-[85vw] bg-[#0a0a0f] border-r border-white/[0.09] shadow-2xl lg:hidden"
+      >
+        {renderSidebarContent(false, true)}
+      </aside>
+
+      {/* Main Content Workspace */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Clean Single-Row Top Bar */}
+        <header className="sticky top-0 z-40 h-16 bg-[#07070c]/92 backdrop-blur-xl border-b border-white/[0.07] px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={onClose}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#b8b8c2] hover:text-white cursor-pointer"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open navigation menu"
+              className="lg:hidden p-2 -ml-2 rounded-lg text-[#b4b4c0] hover:text-white hover:bg-white/[0.06] cursor-pointer shrink-0"
             >
-              <ArrowLeft className="w-4 h-4" />
-              <span className="hidden sm:inline">Site</span>
+              <Menu className="w-5 h-5" />
             </button>
-            <span className="h-4 w-px bg-white/15" aria-hidden="true" />
-            <BioHubWordmark size="xs" withIcon />
-            <span className="text-xs font-bold uppercase tracking-wider text-white/90">
-              Admin
-            </span>
+            <div className="flex items-center gap-2 text-sm min-w-0">
+              <span className="hidden sm:inline text-[#8a8a96] whitespace-nowrap">Admin</span>
+              <span className="hidden sm:inline text-white/20" aria-hidden="true">/</span>
+              <h1 className="font-['Space_Grotesk'] font-semibold text-white truncate whitespace-nowrap">
+                {activeNavItem.label}
+              </h1>
+            </div>
+            <span className="hidden md:inline text-white/15" aria-hidden="true">·</span>
             <span
-              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                dirty
-                  ? 'bg-[#ffcc00]/15 border-[#ffcc00]/50 text-[#ffcc00]'
-                  : 'bg-[#22c55e]/15 border-[#22c55e]/40 text-[#86efac]'
+              className={`hidden md:inline text-xs whitespace-nowrap ${
+                dirty ? 'text-[#ffcc00]' : hasLiveDoc ? 'text-emerald-300' : 'text-[#9a9aa6]'
               }`}
             >
               {dirty ? 'Unsaved draft' : hasLiveDoc ? 'Live' : 'Defaults'}
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            {dirty && (
-              <button
-                type="button"
-                onClick={handleDiscard}
-                disabled={publishing}
-                className="px-3 py-1.5 rounded-full border border-white/[0.12] text-xs font-semibold text-[#b8b8c2] hover:text-white cursor-pointer disabled:opacity-50"
-              >
-                Discard
-              </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {(section === 'overview' ? dirty : section !== 'profile' && section !== 'inbox') && (
+              <>
+                {dirty && (
+                  <button
+                    type="button"
+                    onClick={handleDiscard}
+                    disabled={publishing}
+                    className="px-3 py-2 rounded-lg border border-white/[0.12] text-xs font-medium text-[#b8b8c2] hover:text-white cursor-pointer whitespace-nowrap disabled:opacity-50"
+                  >
+                    Discard
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handlePublish}
+                  disabled={publishing || !dirty}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#ff1717] hover:bg-[#e01212] text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap disabled:opacity-40"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{publishing ? 'Publishing…' : 'Publish live'}</span>
+                </button>
+              </>
             )}
+
             <button
               type="button"
-              onClick={handlePublish}
-              disabled={publishing || !dirty}
-              className="biohub-cta-glow inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold text-white cursor-pointer disabled:opacity-45 disabled:shadow-none"
+              onClick={() => selectSection('profile')}
+              aria-label="Open profile settings"
+              title="Profile settings"
+              className="w-8 h-8 rounded-full bg-[#1c1c25] border border-white/[0.12] overflow-hidden flex items-center justify-center shrink-0 cursor-pointer hover:border-white/30 transition-colors"
             >
-              <Save className="w-3.5 h-3.5" />
-              <span>{publishing ? 'Publishing…' : 'Publish Live'}</span>
+              {user?.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={displayName}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="text-[11px] font-semibold text-white">
+                  {initials || <UserIcon className="w-3.5 h-3.5" />}
+                </span>
+              )}
             </button>
           </div>
-        </div>
-      </div>
+        </header>
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 space-y-5">
-        {/* Inline Status Banner */}
-        {status && (
-          <div
-            role={status.type === 'error' ? 'alert' : 'status'}
-            className={`rounded-xl border px-4 py-3 flex items-center gap-2.5 text-xs ${
-              status.type === 'ok'
-                ? 'bg-[#22c55e]/10 border-[#22c55e]/40 text-[#bbf7d0]'
-                : 'bg-[#ff1717]/10 border-[#ff1717]/45 text-[#ffd2d2]'
-            }`}
-          >
-            {status.type === 'ok' ? (
-              <CheckCircle className="w-4 h-4 text-[#22c55e] shrink-0" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-[#ff3b3b] shrink-0" />
-            )}
-            <span>{status.msg}</span>
-          </div>
+        {/* Scrollable Workspace Body */}
+        <div
+          className={`flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-20 space-y-5 ${
+            section === 'blocks' || section === 'overview' ? 'max-w-[1440px]' : 'max-w-5xl'
+          }`}
+        >
+          {/* Inline Status Banner */}
+          {status && (
+            <div
+              role={status.type === 'error' ? 'alert' : 'status'}
+              className={`rounded-xl border px-4 py-3 flex items-center gap-2.5 text-xs sm:text-sm ${
+                status.type === 'ok'
+                  ? 'bg-[#102016] border-emerald-500/40 text-emerald-200'
+                  : 'bg-[#210d0f] border-red-500/45 text-red-200'
+              }`}
+            >
+              {status.type === 'ok' ? (
+                <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+              )}
+              <span>{status.msg}</span>
+            </div>
+          )}
+
+          {/* Subtle Metadata Strip for Editable Content Sections */}
+          {section !== 'overview' && section !== 'profile' && section !== 'inbox' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#8a8a96]">
+              <div className="flex flex-wrap items-center gap-2 tabular-nums">
+                <span>{dirty ? 'Unpublished changes' : hasLiveDoc ? 'Published live' : 'Using defaults'}</span>
+                {lastSyncedAt && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      Synced {lastSyncedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleResetDefaults}
+                className="inline-flex items-center gap-1.5 text-[#a8a8b5] hover:text-white transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset defaults</span>
+              </button>
+            </div>
+          )}
+
+        {/* ===================== DASHBOARD OVERVIEW ===================== */}
+        {section === 'overview' && (
+          <AdminDashboardOverview
+            config={draft}
+            hasLiveDoc={hasLiveDoc}
+            dirty={dirty}
+            lastSyncedAt={lastSyncedAt}
+            displayName={displayName}
+            onNavigate={selectSection}
+          />
         )}
-
-        {/* Section Switcher */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex flex-wrap gap-1.5 p-1 rounded-2xl bg-white/[0.04] border border-white/[0.08]">
-            {navItems.map(item => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setSection(item.key)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                  section === item.key
-                    ? 'bg-[#ff1717] text-white shadow-[0_0_16px_rgba(255,23,23,0.4)]'
-                    : 'text-[#a8a8b3] hover:text-white'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-3 text-[11px] text-[#8a8a96]">
-            {lastSyncedAt && (
-              <span>Synced {lastSyncedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-            )}
-            <button
-              type="button"
-              onClick={handleResetDefaults}
-              className="inline-flex items-center gap-1 text-[#b8b8c2] hover:text-[#ffcc00] cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset defaults</span>
-            </button>
-          </div>
-        </div>
 
         {/* ===================== TABS & FOOTER ===================== */}
         {section === 'tabs' && (
@@ -612,6 +951,45 @@ export default function AdminPanel({
         {/* ===================== BIOHUB ===================== */}
         {section === 'bio' && (
           <div className="space-y-5">
+            <BioTemplateGallery
+              activeTemplateId={draft.bio.templateId || 'obsidian-pro'}
+              onApplyLayout={(templateId: BioTemplateId) => {
+                mutate(prev => ({
+                  ...prev,
+                  bio: { ...prev.bio, templateId }
+                }));
+                setStatus({
+                  type: 'ok',
+                  msg: 'Template layout applied to draft while keeping your existing links. Click Publish live to update.'
+                });
+              }}
+              onApplyPreset={(spec: BioTemplateSpec) => {
+                mutate(prev => ({
+                  ...prev,
+                  bio: {
+                    ...prev.bio,
+                    templateId: spec.id,
+                    roles: spec.preset.roles,
+                    tagline: spec.preset.tagline,
+                    whatsappLabel: spec.preset.whatsappLabel,
+                    links: spec.preset.links.map(l => ({ ...l })),
+                    featured: {
+                      ...prev.bio.featured,
+                      ...spec.preset.featured
+                    },
+                    showcase: {
+                      ...prev.bio.showcase,
+                      ...spec.preset.showcase
+                    }
+                  }
+                }));
+                setStatus({
+                  type: 'ok',
+                  msg: `Loaded "${spec.name}" template into draft. Customize it or click Publish live to apply.`
+                });
+              }}
+            />
+
             <div className={cardCls}>
               <h2 className="font-['Space_Grotesk'] text-base font-bold text-white">
                 Profile Card
@@ -807,7 +1185,7 @@ export default function AdminPanel({
                       >
                         <option value="url">External URL</option>
                         <option value="tab">Switch Tab (bio/main/website)</option>
-                        <option value="section">Masterkit Section (offers/score)</option>
+                        <option value="section">Offers Section (offers/score)</option>
                         <option value="modal">Booking Modal Title</option>
                       </select>
                       <input
@@ -996,12 +1374,68 @@ export default function AdminPanel({
           </div>
         )}
 
-        {/* ===================== MASTERKIT ===================== */}
+        {/* ===================== OFFERS ===================== */}
         {section === 'masterkit' && (
           <div className="space-y-5">
             <div className={cardCls}>
+              <div>
+                <h2 className="font-['Space_Grotesk'] text-base font-bold text-white">
+                  Offer type &amp; tab label
+                </h2>
+                <p className="text-xs text-[#9a9aa6] mt-0.5">
+                  Define what type of offer this tab showcases and customize its navigation label.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className={labelCls}>Navigation tab label</label>
+                  <input
+                    className={inputCls}
+                    maxLength={24}
+                    placeholder="Offers"
+                    value={draft.masterkit.tabLabel}
+                    onChange={e =>
+                      mutate(prev => ({
+                        ...prev,
+                        masterkit: { ...prev.masterkit, tabLabel: e.target.value }
+                      }))
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>Offer type</label>
+                  <select
+                    className={inputCls}
+                    value={draft.masterkit.offerType}
+                    onChange={e => {
+                      const nextType = e.target.value as OfferType;
+                      const option = OFFER_TYPE_OPTIONS.find(o => o.id === nextType);
+                      mutate(prev => ({
+                        ...prev,
+                        masterkit: {
+                          ...prev.masterkit,
+                          offerType: nextType,
+                          kicker: option && nextType !== 'custom' ? option.defaultKicker : prev.masterkit.kicker
+                        }
+                      }));
+                    }}
+                  >
+                    {OFFER_TYPE_OPTIONS.map(option => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <p className="text-xs text-[#8a8a96]">
+                {OFFER_TYPE_OPTIONS.find(o => o.id === draft.masterkit.offerType)?.description}
+              </p>
+            </div>
+
+            <div className={cardCls}>
               <h2 className="font-['Space_Grotesk'] text-base font-bold text-white">
-                Masterkit Hero
+                Offers Hero
               </h2>
               <ImageField
                 label="Hero Poster Image"
@@ -1626,6 +2060,53 @@ export default function AdminPanel({
             </div>
           </div>
         )}
+
+        {section === 'branding' && (
+          <BrandLogoProvider customLogoUrl={draft.branding.customLogoUrl}>
+            <AdminBrandingSection
+              branding={draft.branding}
+              isPaidUser={isPaidUser}
+              isAdmin={isAdmin}
+              onChangeBranding={next => {
+                mutate(prev => ({ ...prev, branding: next }));
+                setStatus({
+                  type: 'ok',
+                  msg: next.inheritTheme
+                    ? 'Custom logo & theme colors staged for Website and Offers. BioHub Link in Bio stays default.'
+                    : next.customLogoUrl
+                    ? 'Custom logo staged for Website and Offers (default theme kept). Click Publish live to save.'
+                    : 'Default BioHub logo & theme restored in draft. Click Publish live to save.'
+                });
+              }}
+              onRequestUpgrade={() => selectSection('masterkit')}
+            />
+          </BrandLogoProvider>
+        )}
+
+        {section === 'blocks' && (
+          <BlocksBuilder
+            blocks={draft.blocks}
+            permissions={draft.permissions}
+            onChangeBlocks={next => mutate(prev => ({ ...prev, blocks: next }))}
+            onChangePermissions={next => mutate(prev => ({ ...prev, permissions: next }))}
+            renderImagePicker={(label, value, onChange) => (
+              <ImageField compact label={label} value={value} onChange={onChange} />
+            )}
+          />
+        )}
+
+        {section === 'inbox' && <SubmissionsInbox />}
+
+        {section === 'profile' && user && (
+          <ProfileSettings
+            user={user}
+            preferences={prefs}
+            onChangePreferences={handleUpdatePrefs}
+            onUserUpdated={() => onUserUpdated?.()}
+            onSignedOut={onClose}
+          />
+        )}
+        </div>
       </div>
     </div>
   );

@@ -3,6 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import type { ContentBlock, SitePermissions } from './blocks';
+import { normalizeBlocks } from './blocks';
+import type { BioTemplateId, OfferType } from './bioTemplates';
+import type { BrandingConfig } from './brandTheme';
+import { DEFAULT_BRANDING, mergeBranding } from './brandTheme';
+
+export type { BrandingConfig };
+
 export type TabKey = 'bio' | 'main' | 'website';
 
 export type LinkTargetType = 'tab' | 'section' | 'url' | 'modal';
@@ -64,6 +72,7 @@ export interface SiteConfig {
     website: boolean;
   };
   bio: {
+    templateId: BioTemplateId;
     displayName: string;
     roles: string;
     tagline: string;
@@ -92,6 +101,8 @@ export interface SiteConfig {
     };
   };
   masterkit: {
+    tabLabel: string;
+    offerType: OfferType;
     kicker: string;
     headline: string;
     headlineAccent: string;
@@ -118,6 +129,9 @@ export interface SiteConfig {
     tagline: string;
     copyrightName: string;
   };
+  blocks: ContentBlock[];
+  permissions: SitePermissions;
+  branding: BrandingConfig;
 }
 
 export const ADMIN_EMAIL = 'travischubie@gmail.com';
@@ -139,6 +153,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     website: true
   },
   bio: {
+    templateId: 'obsidian-pro',
     displayName: 'Samuel Emmanuel',
     roles: 'Creator · Builder · Founder',
     tagline: 'Building a better digital future with AI and secure systems.',
@@ -210,6 +225,8 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     }
   },
   masterkit: {
+    tabLabel: 'Offers',
+    offerType: 'digital-product',
     kicker: 'AI App Security Masterkit',
     headline: "Can a stranger read your users'",
     headlineAccent: 'data?',
@@ -372,7 +389,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
         tag: 'Creator & Brand Hub',
         summary:
           'Conversion-focused link-in-bio, interactive AI App Security self-audit, and agency website brought together in a single fast, animated obsidian-and-crimson hub.',
-        outcome: 'Links · Masterkit · Website',
+        outcome: 'Links · Offers · Website',
         stack: ['React & Vite', 'Interactive Audit', 'Responsive UI'],
         url: 'https://linkhub-iamsea-iota.vercel.app/',
         domain: 'linkhub-iamsea-iota.vercel.app',
@@ -406,7 +423,12 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     poweredBy: 'Powered by Cube Tech Enterprises · RC8364737',
     tagline: 'Innovate, Automate, Elevate',
     copyrightName: 'BioHub'
-  }
+  },
+  blocks: [],
+  permissions: {
+    allowCustomHtml: false
+  },
+  branding: { ...DEFAULT_BRANDING }
 };
 
 export function mergeSiteConfig(raw: Partial<SiteConfig> | null | undefined): SiteConfig {
@@ -465,6 +487,11 @@ export function mergeSiteConfig(raw: Partial<SiteConfig> | null | undefined): Si
     footer: {
       ...DEFAULT_SITE_CONFIG.footer,
       ...(raw.footer || {})
-    }
+    },
+    blocks: normalizeBlocks(raw.blocks),
+    permissions: {
+      allowCustomHtml: Boolean(raw.permissions?.allowCustomHtml)
+    },
+    branding: mergeBranding(raw.branding)
   };
 }

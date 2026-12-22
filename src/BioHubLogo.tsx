@@ -3,19 +3,53 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useId } from 'react';
+import React, { createContext, useContext, useId } from 'react';
+import { isSafeLogoUrl } from './brandTheme';
+
+const BrandLogoContext = createContext<string>('');
+
+export function BrandLogoProvider({
+  customLogoUrl,
+  children
+}: {
+  customLogoUrl?: string | null;
+  children: React.ReactNode;
+}) {
+  const safe = isSafeLogoUrl(customLogoUrl) ? (customLogoUrl || '').trim() : '';
+  return <BrandLogoContext.Provider value={safe}>{children}</BrandLogoContext.Provider>;
+}
+
+export function useCustomBrandLogo(): string {
+  return useContext(BrandLogoContext);
+}
 
 export function BioHubIcon({
   variant = 'color',
+  cutoutColor,
+  forceDefault = false,
   className = 'w-10 h-10'
 }: {
   variant?: 'color' | 'light' | 'mono';
+  cutoutColor?: string;
+  forceDefault?: boolean;
   className?: string;
 }) {
+  const customLogoUrl = useCustomBrandLogo();
   const uid = useId().replace(/:/g, '');
   const redGradId = `bh-red-${uid}`;
   const goldGradId = `bh-gold-${uid}`;
   const darkGradId = `bh-dark-${uid}`;
+
+  if (customLogoUrl && !forceDefault) {
+    return (
+      <img
+        src={customLogoUrl}
+        alt="Brand logo"
+        className={`${className} object-contain shrink-0`}
+        referrerPolicy="no-referrer"
+      />
+    );
+  }
 
   const topFill = variant === 'mono' ? '#ffffff' : `url(#${redGradId})`;
   const bottomFill =
@@ -26,7 +60,8 @@ export function BioHubIcon({
       : `url(#${goldGradId})`;
 
   // Cutout gap color matches the surface behind the icon so the chain link reads sharply
-  const linkCutout = variant === 'light' ? '#ffffff' : variant === 'mono' ? '#0b0b0e' : '#08080b';
+  const linkCutout =
+    cutoutColor ?? (variant === 'light' ? '#ffffff' : variant === 'mono' ? '#0b0b0e' : '#08080b');
   const linkStroke = '#ffffff';
   const linkInnerAccent = variant === 'light' ? '#ffcc00' : null;
 
@@ -134,30 +169,49 @@ export function BioHubWordmark({
   variant = 'color',
   withIcon = false,
   withSwoosh = false,
+  cutoutColor,
+  forceDefault = false,
   className = ''
 }: {
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
-  variant?: 'color' | 'mono';
+  variant?: 'color' | 'light' | 'mono';
   withIcon?: boolean;
   withSwoosh?: boolean;
+  cutoutColor?: string;
+  forceDefault?: boolean;
   className?: string;
 }) {
+  const customLogoUrl = useCustomBrandLogo();
   const uid = useId().replace(/:/g, '');
   const swooshRed = `sw-red-${uid}`;
   const swooshGold = `sw-gold-${uid}`;
 
   const config = {
-    xs: { icon: 'w-6 h-6', text: 'text-[17px]', gap: 'gap-1.5', swooshW: 'w-8 -left-2.5' },
-    sm: { icon: 'w-8 h-8', text: 'text-[22px]', gap: 'gap-2', swooshW: 'w-10 -left-3' },
-    md: { icon: 'w-9 h-9', text: 'text-[26px]', gap: 'gap-2', swooshW: 'w-12 -left-3.5' },
-    lg: { icon: 'w-12 h-12', text: 'text-[36px]', gap: 'gap-2.5', swooshW: 'w-16 -left-4' },
+    xs: { icon: 'w-6 h-6', text: 'text-[17px]', gap: 'gap-1.5', swooshW: 'w-8 -left-2.5', imgH: 'h-6 max-w-[128px]' },
+    sm: { icon: 'w-8 h-8', text: 'text-[22px]', gap: 'gap-2', swooshW: 'w-10 -left-3', imgH: 'h-8 max-w-[164px]' },
+    md: { icon: 'w-9 h-9', text: 'text-[26px]', gap: 'gap-2', swooshW: 'w-12 -left-3.5', imgH: 'h-10 max-w-[196px]' },
+    lg: { icon: 'w-12 h-12', text: 'text-[36px]', gap: 'gap-2.5', swooshW: 'w-16 -left-4', imgH: 'h-12 max-w-[240px]' },
     xl: {
       icon: 'w-14 h-14 sm:w-16 sm:h-16',
       text: 'text-[52px] sm:text-[68px] lg:text-[78px]',
       gap: 'gap-3',
-      swooshW: 'w-[76px] sm:w-[96px] -left-5 sm:-left-7'
+      swooshW: 'w-[76px] sm:w-[96px] -left-5 sm:-left-7',
+      imgH: 'h-16 sm:h-20 max-w-[280px] sm:max-w-[340px]'
     }
   }[size];
+
+  if (customLogoUrl && !forceDefault) {
+    return (
+      <span className={`inline-flex items-center select-none whitespace-nowrap shrink-0 ${className}`}>
+        <img
+          src={customLogoUrl}
+          alt="Brand logo"
+          referrerPolicy="no-referrer"
+          className={`${config.imgH} w-auto object-contain shrink-0`}
+        />
+      </span>
+    );
+  }
 
   return (
     <span className={`relative inline-flex items-center select-none whitespace-nowrap shrink-0 ${config.gap} ${className}`}>
@@ -195,7 +249,13 @@ export function BioHubWordmark({
       {withIcon && (
         <BioHubIcon
           variant={variant === 'mono' ? 'mono' : 'color'}
-          className={`${config.icon} shrink-0 drop-shadow-[0_0_12px_rgba(255,23,23,0.35)]`}
+          cutoutColor={cutoutColor ?? (variant === 'light' ? '#fffdf7' : undefined)}
+          forceDefault={forceDefault}
+          className={`${config.icon} shrink-0 ${
+            variant === 'light'
+              ? 'drop-shadow-[0_2px_10px_rgba(255,23,23,0.18)]'
+              : 'drop-shadow-[0_0_12px_rgba(255,23,23,0.35)]'
+          }`}
         />
       )}
 
@@ -204,7 +264,7 @@ export function BioHubWordmark({
           withSwoosh ? 'pl-2 sm:pl-3' : ''
         }`}
       >
-        <span className="text-white">Bio</span>
+        <span className={variant === 'light' ? 'text-[#111114]' : 'text-white'}>Bio</span>
         <span className={variant === 'mono' ? 'text-white' : 'text-[#ff1717]'}>Hub</span>
       </span>
     </span>
