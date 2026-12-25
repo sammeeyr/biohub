@@ -30,6 +30,7 @@ import { usePWAInstall } from './usePWAInstall';
 
 export type AdminDefaultSection =
   | 'overview'
+  | 'qrcode'
   | 'branding'
   | 'tabs'
   | 'blocks'
@@ -52,6 +53,8 @@ export function loadAdminPreferences(): AdminPreferences {
     const parsed = JSON.parse(raw) as Partial<AdminPreferences>;
     const validSections: AdminDefaultSection[] = [
       'overview',
+      'qrcode',
+      'branding',
       'tabs',
       'blocks',
       'bio',
@@ -471,6 +474,7 @@ export default function ProfileSettings({
               className={inputCls}
             >
               <option value="overview">Overview</option>
+              <option value="qrcode">QR Code</option>
               <option value="tabs">Tabs & Footer</option>
               <option value="blocks">Blocks (25)</option>
               <option value="bio">BioHub</option>

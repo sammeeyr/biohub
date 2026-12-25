@@ -25,6 +25,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  QrCode,
   RotateCcw,
   Save,
   Settings,
@@ -55,6 +56,7 @@ import {
 import { SITE_CONFIG_BOUNDS } from './useSiteConfig';
 import { BioHubIcon, BioHubWordmark, BrandLogoProvider } from './BioHubLogo';
 import AdminBrandingSection from './AdminBrandingSection';
+import AdminQRCodeSection from './AdminQRCodeSection';
 import BlocksBuilder from './BlocksBuilder';
 import SubmissionsInbox from './SubmissionsInbox';
 import BioTemplateGallery from './BioTemplateGallery';
@@ -74,6 +76,7 @@ import AdminDashboardOverview from './AdminDashboardOverview';
 
 type AdminSection =
   | 'overview'
+  | 'qrcode'
   | 'branding'
   | 'tabs'
   | 'blocks'
@@ -453,6 +456,7 @@ export default function AdminPanel({
       heading: 'Workspace',
       items: [
         { key: 'overview', label: 'Overview', icon: LayoutDashboard },
+        { key: 'qrcode', label: 'QR Code', icon: QrCode },
         { key: 'branding', label: 'Branding', icon: Palette },
         { key: 'tabs', label: 'Tabs & Footer', icon: SlidersHorizontal },
         { key: 'blocks', label: 'Blocks (25)', icon: LayoutGrid },
@@ -732,7 +736,9 @@ export default function AdminPanel({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {(section === 'overview' ? dirty : section !== 'profile' && section !== 'inbox') && (
+            {(section === 'overview'
+              ? dirty
+              : section !== 'profile' && section !== 'inbox' && section !== 'qrcode') && (
               <>
                 {dirty && (
                   <button
@@ -805,7 +811,10 @@ export default function AdminPanel({
           )}
 
           {/* Subtle Metadata Strip for Editable Content Sections */}
-          {section !== 'overview' && section !== 'profile' && section !== 'inbox' && (
+          {section !== 'overview' &&
+            section !== 'profile' &&
+            section !== 'inbox' &&
+            section !== 'qrcode' && (
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#8a8a96]">
               <div className="flex flex-wrap items-center gap-2 tabular-nums">
                 <span>{dirty ? 'Unpublished changes' : hasLiveDoc ? 'Published live' : 'Using defaults'}</span>
@@ -951,6 +960,25 @@ export default function AdminPanel({
         {/* ===================== BIOHUB ===================== */}
         {section === 'bio' && (
           <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#0e0e12] border border-white/[0.08] px-5 py-4">
+              <div>
+                <h2 className="font-['Space_Grotesk'] text-sm sm:text-base font-semibold text-white">
+                  Share your BioHub link
+                </h2>
+                <p className="text-xs text-[#9a9aa6]">
+                  Download a print-ready PNG or SVG QR code for flyers, cards, or social posts.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => selectSection('qrcode')}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-[#ff1717] border border-white/[0.12] hover:border-[#ff1717] text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                <span>Open QR generator</span>
+              </button>
+            </div>
+
             <BioTemplateGallery
               activeTemplateId={draft.bio.templateId || 'obsidian-pro'}
               onApplyLayout={(templateId: BioTemplateId) => {
@@ -2092,6 +2120,14 @@ export default function AdminPanel({
             renderImagePicker={(label, value, onChange) => (
               <ImageField compact label={label} value={value} onChange={onChange} />
             )}
+          />
+        )}
+
+        {section === 'qrcode' && (
+          <AdminQRCodeSection
+            displayName={draft.bio.displayName}
+            brandName={draft.footer.copyrightName || draft.footer.creditName || 'BioHub'}
+            whatsappUrl={draft.bio.whatsappUrl}
           />
         )}
 
