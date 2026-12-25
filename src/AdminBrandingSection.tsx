@@ -183,7 +183,7 @@ export default function AdminBrandingSection({
             </span>
           </div>
           <p className="text-xs sm:text-sm text-[#9a9aa6]">
-            Applies to your Website and Offers pages only. Your BioHub Link in Bio page always keeps the default BioHub logo and theme.
+            Applies to your Website and Offers pages only. Your LynK Link in Bio page always keeps the default LynK logo and theme.
           </p>
         </div>
 
@@ -231,7 +231,7 @@ export default function AdminBrandingSection({
                 Custom branding for Website &amp; Offers
               </h3>
               <p className="text-sm text-[#b4b4c0] leading-relaxed">
-                Free accounts use the default logo and crimson &amp; gold palette. Upgrade to upload a custom logo and match Website and Offers colors to your brand. Your BioHub Link in Bio page stays default.
+                Free accounts use the default logo and crimson &amp; gold palette. Upgrade to upload a custom logo and match Website and Offers colors to your brand. Your LynK Link in Bio page stays default.
               </p>
               <ul className="space-y-2 text-xs sm:text-sm text-[#e0e0e8]">
                 <li className="flex items-center gap-2">
@@ -276,7 +276,7 @@ export default function AdminBrandingSection({
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-[#ff6b6b] hover:text-white cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reset to BioHub default</span>
+                  <span>Reset to LynK default</span>
                 </button>
               )}
             </div>
@@ -414,7 +414,7 @@ export default function AdminBrandingSection({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs sm:text-sm font-semibold text-white">
-                      Default BioHub theme
+                      Default LynK theme
                     </span>
                     <div className="flex items-center gap-1.5">
                       <span className="w-4 h-4 rounded-full border border-white/20 bg-[#ff1717]" />

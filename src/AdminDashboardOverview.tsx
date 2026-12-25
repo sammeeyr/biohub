@@ -33,12 +33,17 @@ import {
   MessageSquare,
   RefreshCw,
   Shield,
+  ShoppingBag,
   SlidersHorizontal,
+  Store,
+  Truck,
   UserCheck
 } from 'lucide-react';
 import {
   collection,
+  doc,
   getCountFromServer,
+  getDoc,
   getDocs,
   limit,
   orderBy,
@@ -48,6 +53,16 @@ import { db } from './firebase';
 import type { SiteConfig } from './siteConfig';
 import { BLOCK_CATALOG, BLOCK_CATEGORIES } from './blocks';
 import { getBioTemplate, getOfferTypeLabel } from './bioTemplates';
+import {
+  DEFAULT_PAYMENT_SETTINGS,
+  OrderCurrency,
+  OrderRecord,
+  PAYMENT_METHOD_META,
+  PaymentSettings,
+  formatMoney,
+  mergePaymentSettings,
+  normalizeOrderDoc
+} from './orderTypes';
 
 export type OverviewTargetSection =
   | 'tabs'
@@ -55,6 +70,8 @@ export type OverviewTargetSection =
   | 'bio'
   | 'masterkit'
   | 'website'
+  | 'storefront'
+  | 'orders'
   | 'inbox'
   | 'profile';
 
@@ -87,7 +104,10 @@ interface AnalyticsState {
     leads: number;
     newsletter: number;
     bookings: number;
+    orders: number;
   };
+  currency: OrderCurrency;
+  orders: OrderRecord[];
   submissions: RawSubmission[];
   loadedAt: Date | null;
   error: string | null;
@@ -102,7 +122,8 @@ const RANGE_DAYS: Record<RangeKey, number> = {
 const SERIES_COLORS = {
   leads: '#ff3b3b',
   newsletter: '#38bdf8',
-  bookings: '#eab308'
+  bookings: '#eab308',
+  orders: '#10b981'
 };
 
 function startOfLocalDay(d: Date): Date {
@@ -153,7 +174,9 @@ export default function AdminDashboardOverview({
   const [range, setRange] = useState<RangeKey>('14d');
   const [loading, setLoading] = useState(true);
   const [analytics, setAnalytics] = useState<AnalyticsState>({
-    counts: { leads: 0, newsletter: 0, bookings: 0 },
+    counts: { leads: 0, newsletter: 0, bookings: 0, orders: 0 },
+    currency: DEFAULT_PAYMENT_SETTINGS.currency,
+    orders: [],
     submissions: [],
     loadedAt: null,
     error: null
@@ -166,21 +189,28 @@ export default function AdminDashboardOverview({
       const leadsCol = collection(db, 'leadSubmissions');
       const newsletterCol = collection(db, 'newsletterSubscribers');
       const bookingsCol = collection(db, 'bookingRequests');
+      const ordersCol = collection(db, 'orders');
 
       const [
         leadsCountSnap,
         newsletterCountSnap,
         bookingsCountSnap,
+        ordersCountSnap,
         leadsDocsSnap,
         newsletterDocsSnap,
-        bookingsDocsSnap
+        bookingsDocsSnap,
+        ordersDocsSnap,
+        paymentSnap
       ] = await Promise.all([
         getCountFromServer(leadsCol),
         getCountFromServer(newsletterCol),
         getCountFromServer(bookingsCol),
+        getCountFromServer(ordersCol),
         getDocs(query(leadsCol, orderBy('createdAt', 'desc'), limit(100))),
         getDocs(query(newsletterCol, orderBy('createdAt', 'desc'), limit(100))),
-        getDocs(query(bookingsCol, orderBy('createdAt', 'desc'), limit(100)))
+        getDocs(query(bookingsCol, orderBy('createdAt', 'desc'), limit(100))),
+        getDocs(query(ordersCol, orderBy('createdAt', 'desc'), limit(200))),
+        getDoc(doc(db, 'paymentSettings', 'live')).catch(() => null)
       ]);
 
       const merged: RawSubmission[] = [];
@@ -230,12 +260,24 @@ export default function AdminDashboardOverview({
         return tb - ta;
       });
 
+      const orderList = ordersDocsSnap.docs.map(d =>
+        normalizeOrderDoc(d.id, d.data() as Record<string, unknown>)
+      );
+
+      const resolvedCurrency: OrderCurrency =
+        paymentSnap && paymentSnap.exists()
+          ? mergePaymentSettings(paymentSnap.data() as Partial<PaymentSettings>).currency
+          : DEFAULT_PAYMENT_SETTINGS.currency;
+
       setAnalytics({
         counts: {
           leads: leadsCountSnap.data().count,
           newsletter: newsletterCountSnap.data().count,
-          bookings: bookingsCountSnap.data().count
+          bookings: bookingsCountSnap.data().count,
+          orders: ordersCountSnap.data().count
         },
+        currency: resolvedCurrency,
+        orders: orderList,
         submissions: merged,
         loadedAt: new Date(),
         error: null
@@ -243,7 +285,7 @@ export default function AdminDashboardOverview({
     } catch {
       setAnalytics(prev => ({
         ...prev,
-        error: 'Live submission counts could not be loaded. Showing current site configuration metrics.'
+        error: 'Live orders and submission counts could not be loaded. Showing current site configuration metrics.'
       }));
     } finally {
       setLoading(false);
@@ -332,6 +374,78 @@ export default function AdminDashboardOverview({
     () => analytics.submissions.slice(0, 7),
     [analytics.submissions]
   );
+
+  // ---------- Orders Analytics ----------
+  const orderStats = useMemo(() => {
+    let paidRevenue = 0;
+    let totalValue = 0;
+    let pendingCount = 0;
+    let codCount = 0;
+    let fulfilledCount = 0;
+
+    const methodCounts = new Map<string, number>();
+    PAYMENT_METHOD_META.forEach(m => methodCounts.set(m.key, 0));
+
+    analytics.orders.forEach(o => {
+      if (o.orderStatus !== 'cancelled') {
+        totalValue += o.totalAmount;
+      }
+      if (o.paymentStatus === 'paid') {
+        paidRevenue += o.totalAmount;
+      }
+      if (
+        (o.paymentStatus === 'pending' || o.paymentStatus === 'awaiting_verification') &&
+        o.orderStatus !== 'cancelled'
+      ) {
+        pendingCount += 1;
+      }
+      if (o.checkoutType === 'cod' || o.paymentMethod === 'cod') {
+        codCount += 1;
+      }
+      if (o.orderStatus === 'delivered') {
+        fulfilledCount += 1;
+      }
+      methodCounts.set(o.paymentMethod, (methodCounts.get(o.paymentMethod) ?? 0) + 1);
+    });
+
+    const days = RANGE_DAYS[range];
+    const today = startOfLocalDay(new Date());
+    const buckets = new Map<string, { label: string; orders: number; revenue: number }>();
+    for (let i = days - 1; i >= 0; i--) {
+      const dt = new Date(today);
+      dt.setDate(today.getDate() - i);
+      buckets.set(dayKey(dt), { label: shortDayLabel(dt), orders: 0, revenue: 0 });
+    }
+    let rangeOrders = 0;
+    analytics.orders.forEach(o => {
+      if (!o.createdAt) return;
+      const bucket = buckets.get(dayKey(startOfLocalDay(o.createdAt)));
+      if (!bucket) return;
+      bucket.orders += 1;
+      if (o.orderStatus !== 'cancelled') bucket.revenue += o.totalAmount;
+      rangeOrders += 1;
+    });
+
+    const methodBreakdown = PAYMENT_METHOD_META.map(m => ({
+      key: m.key,
+      label: m.label,
+      count: methodCounts.get(m.key) ?? 0
+    }))
+      .filter(m => m.count > 0)
+      .sort((a, b) => b.count - a.count);
+
+    return {
+      paidRevenue,
+      totalValue,
+      pendingCount,
+      codCount,
+      fulfilledCount,
+      rangeOrders,
+      dailySeries: Array.from(buckets.values()),
+      methodBreakdown,
+      recentOrders: analytics.orders.slice(0, 6)
+    };
+  }, [analytics.orders, range]);
 
   // ---------- Site Configuration Analytics ----------
   const activeTemplate = getBioTemplate(config.bio.templateId);
@@ -496,7 +610,260 @@ export default function AdminDashboardOverview({
         </div>
       )}
 
-      {/* Row 1: KPI Metric Cards */}
+      {/* Row 0: Orders & Revenue Analytics */}
+      <div className="space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-['Space_Grotesk'] text-sm font-semibold text-white">
+              Orders &amp; sales overview
+            </h3>
+            <p className="text-xs text-[#8a8a96]">
+              Direct checkout and Cash on Delivery performance across all payment methods.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('orders')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#ff1717] hover:bg-[#e01212] text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <ShoppingBag className="w-3.5 h-3.5" />
+            <span>Open Orders</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+          {[
+            {
+              label: 'Total orders',
+              value: loading ? '—' : analytics.counts.orders.toLocaleString(),
+              sub: `${orderStats.rangeOrders} in last ${range}`,
+              icon: ShoppingBag,
+              accent: 'text-emerald-300',
+              iconBg: 'bg-emerald-500/12 border-emerald-500/30'
+            },
+            {
+              label: 'Paid revenue',
+              value: loading ? '—' : formatMoney(orderStats.paidRevenue, analytics.currency),
+              sub: `${formatMoney(orderStats.totalValue, analytics.currency)} gross order value`,
+              icon: CheckCircle2,
+              accent: 'text-white',
+              iconBg: 'bg-white/[0.06] border-white/[0.12]'
+            },
+            {
+              label: 'Pending / awaiting',
+              value: loading ? '—' : orderStats.pendingCount.toLocaleString(),
+              sub: 'Needs verification or confirmation',
+              icon: AlertCircle,
+              accent: 'text-[#ffcc00]',
+              iconBg: 'bg-[#ffcc00]/12 border-[#ffcc00]/30'
+            },
+            {
+              label: 'COD orders',
+              value: loading ? '—' : orderStats.codCount.toLocaleString(),
+              sub: `${orderStats.fulfilledCount} delivered overall`,
+              icon: Truck,
+              accent: 'text-[#ff5e5e]',
+              iconBg: 'bg-[#ff1717]/12 border-[#ff1717]/30'
+            }
+          ].map(card => {
+            const Icon = card.icon;
+            return (
+              <button
+                key={card.label}
+                type="button"
+                onClick={() => onNavigate('orders')}
+                className="group text-left rounded-xl bg-[#0e0e13] hover:bg-[#13131a] border border-white/[0.08] hover:border-white/[0.16] p-4 sm:p-5 transition-colors cursor-pointer flex flex-col justify-between gap-3"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-medium text-[#9a9aa6]">{card.label}</span>
+                  <span
+                    className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${card.iconBg}`}
+                  >
+                    <Icon className={`w-4 h-4 ${card.accent}`} />
+                  </span>
+                </div>
+                <div className="flex items-end justify-between gap-2">
+                  <div className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-bold tracking-tight text-white tabular-nums leading-none truncate">
+                    {card.value}
+                  </div>
+                  <ArrowUpRight className="w-4 h-4 text-[#6f6f7c] group-hover:text-white transition-colors shrink-0 mb-0.5" />
+                </div>
+                <div className="text-[11px] text-[#8a8a96] tabular-nums truncate">{card.sub}</div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Orders Trend + Payment Breakdown + Recent Orders */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="lg:col-span-2 rounded-xl bg-[#0e0e13] border border-white/[0.08] p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-['Space_Grotesk'] text-base font-semibold text-white">
+                  Order volume ({range})
+                </h3>
+                <p className="text-xs text-[#8a8a96] mt-0.5">
+                  Daily orders received across Direct Checkout and COD.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('orders')}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#b4b4c0] hover:text-white cursor-pointer whitespace-nowrap"
+              >
+                <span>Manage</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="relative h-52 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={orderStats.dailySeries} margin={{ top: 6, right: 8, left: -24, bottom: 0 }}>
+                  <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fill: '#8a8a96', fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    minTickGap={22}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fill: '#8a8a96', fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    cursor={{ fill: 'rgba(255,255,255,0.04)' }}
+                    contentStyle={{
+                      backgroundColor: '#121218',
+                      border: '1px solid rgba(255,255,255,0.12)',
+                      borderRadius: 10,
+                      fontSize: 12,
+                      color: '#ffffff'
+                    }}
+                  />
+                  <Bar
+                    dataKey="orders"
+                    name="Orders"
+                    fill={SERIES_COLORS.orders}
+                    radius={[5, 5, 0, 0]}
+                    maxBarSize={28}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+
+              {!loading && orderStats.rangeOrders === 0 && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <div className="rounded-lg bg-[#09090d]/90 border border-white/[0.08] px-4 py-2.5 text-center">
+                    <p className="text-xs font-medium text-white">No orders in the last {RANGE_DAYS[range]} days</p>
+                    <p className="text-[11px] text-[#8a8a96] mt-0.5">
+                      Orders from your Storefront or Offers checkout will appear here automatically.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {orderStats.recentOrders.length > 0 && (
+              <div className="pt-3 border-t border-white/[0.06] overflow-x-auto -mx-5 px-5">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="text-[#8a8a96]">
+                      <th className="py-1.5 pr-3 font-medium">Order</th>
+                      <th className="py-1.5 px-3 font-medium">Customer</th>
+                      <th className="py-1.5 px-3 font-medium">Item</th>
+                      <th className="py-1.5 px-3 font-medium text-right">Total</th>
+                      <th className="py-1.5 pl-3 font-medium text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.05]">
+                    {orderStats.recentOrders.map(ord => (
+                      <tr
+                        key={ord.id}
+                        onClick={() => onNavigate('orders')}
+                        className="hover:bg-white/[0.025] transition-colors cursor-pointer"
+                      >
+                        <td className="py-2 pr-3 font-mono text-[11px] text-white whitespace-nowrap">
+                          {ord.orderRef}
+                        </td>
+                        <td className="py-2 px-3 text-[#d4d4de] truncate max-w-[130px]">
+                          {ord.customerName}
+                        </td>
+                        <td className="py-2 px-3 text-[#9a9aa6] truncate max-w-[150px]">
+                          {ord.itemTitle}
+                        </td>
+                        <td className="py-2 px-3 text-right text-white font-medium tabular-nums whitespace-nowrap">
+                          {formatMoney(ord.totalAmount, ord.currency)}
+                        </td>
+                        <td className="py-2 pl-3 text-right capitalize text-[#b4b4c0] whitespace-nowrap">
+                          {ord.orderStatus}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl bg-[#0e0e13] border border-white/[0.08] p-5 flex flex-col justify-between gap-4">
+            <div>
+              <h3 className="font-['Space_Grotesk'] text-base font-semibold text-white">
+                Payment rails mix
+              </h3>
+              <p className="text-xs text-[#8a8a96] mt-0.5">
+                Orders grouped by checkout method.
+              </p>
+            </div>
+
+            {orderStats.methodBreakdown.length === 0 ? (
+              <div className="flex-1 flex items-center justify-center rounded-lg bg-[#09090d] border border-white/[0.06] py-8 px-4 text-center">
+                <p className="text-xs text-[#8a8a96]">
+                  No orders recorded yet. Supports Paystack, Flutterwave, Stripe, PayPal, Bank Transfer, Mukuru, Western Union &amp; COD.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3 flex-1">
+                {orderStats.methodBreakdown.map(row => {
+                  const pct =
+                    analytics.orders.length > 0
+                      ? Math.round((row.count / analytics.orders.length) * 100)
+                      : 0;
+                  return (
+                    <div key={row.key} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-[#d4d4de] font-medium">{row.label}</span>
+                        <span className="tabular-nums text-white font-semibold">
+                          {row.count} <span className="text-[#8a8a96] font-normal">({pct}%)</span>
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-white/[0.06] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-emerald-400"
+                          style={{ width: `${Math.max(4, pct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onNavigate('storefront')}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.09] text-xs font-semibold text-white transition-colors cursor-pointer"
+            >
+              <Store className="w-3.5 h-3.5" />
+              <span>Manage Storefront</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Row 1: Submissions KPI Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
         {kpiCards.map(card => {
           const Icon = card.icon;
@@ -786,7 +1153,7 @@ export default function AdminDashboardOverview({
 
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-3 border-t border-white/[0.06] text-xs text-[#9a9aa6] tabular-nums">
             <span>
-              BioHub: <strong className="text-white font-semibold">{blockPlacementCounts.bio}</strong>
+              LynK: <strong className="text-white font-semibold">{blockPlacementCounts.bio}</strong>
             </span>
             <span>
               {config.masterkit.tabLabel || 'Offers'}:{' '}
@@ -818,7 +1185,7 @@ export default function AdminDashboardOverview({
                 Site inventory &amp; status
               </h3>
               <p className="text-xs text-[#8a8a96] mt-0.5">
-                Current live settings across BioHub, Offers, and Website.
+                Current live settings across LynK, Offers, and Website.
               </p>
             </div>
             <span
@@ -838,7 +1205,7 @@ export default function AdminDashboardOverview({
               className="w-full py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors cursor-pointer"
             >
               <div className="min-w-0">
-                <div className="text-xs font-medium text-white">Active BioHub template</div>
+                <div className="text-xs font-medium text-white">Active LynK template</div>
                 <div className="text-[11px] text-[#8a8a96] truncate mt-0.5">
                   {activeTemplate.hub} · {activeTemplate.category}
                 </div>
@@ -854,7 +1221,7 @@ export default function AdminDashboardOverview({
               className="w-full py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors cursor-pointer"
             >
               <div className="min-w-0">
-                <div className="text-xs font-medium text-white">BioHub links &amp; socials</div>
+                <div className="text-xs font-medium text-white">LynK links &amp; socials</div>
                 <div className="text-[11px] text-[#8a8a96] tabular-nums mt-0.5">
                   {linkTargetsBreakdown.url} external · {linkTargetsBreakdown.section} section ·{' '}
                   {linkTargetsBreakdown.tab} tab · {linkTargetsBreakdown.modal} modal
@@ -1038,8 +1405,20 @@ export default function AdminDashboardOverview({
             {(
               [
                 {
+                  key: 'orders',
+                  label: 'Orders & payments',
+                  desc: `${analytics.counts.orders} orders · ${orderStats.pendingCount} pending`,
+                  Icon: ShoppingBag
+                },
+                {
+                  key: 'storefront',
+                  label: 'Storefront products',
+                  desc: `Tab mode: ${config.website.mode === 'storefront' ? 'Storefront' : 'Website'}`,
+                  Icon: Store
+                },
+                {
                   key: 'bio',
-                  label: 'BioHub & Hub templates',
+                  label: 'LynK & Hub templates',
                   desc: `${config.bio.links.length} links · ${activeTemplate.hub}`,
                   Icon: Link2
                 },

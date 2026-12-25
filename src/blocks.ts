@@ -628,7 +628,7 @@ export function createDefaultBlock(type: BlockType, placement: TabKey = 'bio'): 
           items: [
             {
               q: 'How fast can we launch?',
-              a: 'Most landing pages and BioHub setups launch in 3 to 7 days once content is ready.'
+              a: 'Most landing pages and LynK setups launch in 3 to 7 days once content is ready.'
             },
             {
               q: 'Do you support mobile and desktop?',

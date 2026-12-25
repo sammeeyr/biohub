@@ -1025,7 +1025,7 @@ export default function BlocksBuilder({
                   : 'bg-white/[0.04] border-white/[0.1] text-[#b8b8c2] hover:text-white'
               }`}
             >
-              {key === 'bio' ? 'BioHub' : key === 'main' ? 'Offers' : key === 'website' ? 'Website' : 'All'}
+              {key === 'bio' ? 'LynK' : key === 'main' ? 'Offers' : key === 'website' ? 'Website' : 'All'}
             </button>
           ))}
         </div>
@@ -1231,7 +1231,7 @@ export default function BlocksBuilder({
                                 updateBlock(block.id, b => ({ ...b, placement: e.target.value as TabKey }))
                               }
                             >
-                              <option value="bio">BioHub</option>
+                              <option value="bio">LynK</option>
                               <option value="main">Offers</option>
                               <option value="website">Website</option>
                             </select>

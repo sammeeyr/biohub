@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "BioHub | iamSea AI",
-  "short_name": "BioHub",
-  "description": "Manage BioHub links, content blocks, submissions, and site settings in real time.",
+  "name": "LynK | Link in Bio & Offers",
+  "short_name": "LynK",
+  "description": "Manage LynK links, offers, content blocks, QR codes, and inquiries in real time.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

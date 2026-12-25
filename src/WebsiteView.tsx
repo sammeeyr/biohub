@@ -143,7 +143,7 @@ export default function WebsiteView({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
-  const brandName = footerConfig?.copyrightName?.trim() || footerConfig?.creditName?.trim() || 'BioHub';
+  const brandName = footerConfig?.copyrightName?.trim() || footerConfig?.creditName?.trim() || 'LynK';
 
   const whatsappUrl =
     bioConfig?.whatsappUrl ||
@@ -300,12 +300,12 @@ export default function WebsiteView({
         }`}
       >
         <div className="max-w-[1260px] mx-auto px-5 sm:px-8 h-[76px] flex items-center justify-between gap-4">
-          {/* Left: Global BioHub Brand Logo */}
+          {/* Left: Global LynK Brand Logo */}
           <button
             type="button"
             onClick={() => scrollToSection('site-home')}
             className="flex items-center cursor-pointer shrink-0 focus:outline-none active:scale-95 transition-transform"
-            aria-label="BioHub Home"
+            aria-label="LynK Home"
           >
             <BioHubWordmark size="sm" withIcon variant="light" cutoutColor="#fffdf7" />
           </button>
@@ -578,7 +578,7 @@ export default function WebsiteView({
                   }}
                   className="px-4 py-2 rounded-full border border-[#d8d2c7] text-xs font-semibold text-[#111114] cursor-pointer"
                 >
-                  Links (BioHub)
+                  Links (LynK)
                 </button>
               )}
             </div>

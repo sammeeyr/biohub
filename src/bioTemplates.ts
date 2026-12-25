@@ -486,7 +486,7 @@ export const BIO_TEMPLATES: BioTemplateSpec[] = [
   // ===================== CREATORHUB =====================
   {
     id: 'obsidian-pro',
-    name: 'BioHub Obsidian',
+    name: 'LynK Obsidian',
     hub: 'CreatorHub',
     category: 'Influencers, content creators, YouTubers',
     summary: 'Signature dark frame, crimson-to-gold morphing avatar halo, pill action stack, and featured card.',

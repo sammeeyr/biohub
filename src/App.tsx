@@ -27,16 +27,23 @@ import {
 } from 'lucide-react';
 import { User, onAuthStateChanged } from 'firebase/auth';
 import WebsiteView from './WebsiteView';
+import StorefrontView from './StorefrontView';
 import AuthView, { AuthMode } from './AuthView';
 import AdminPanel from './AdminPanel';
+import SuperAdminPanel from './SuperAdminPanel';
 import BlockRenderer from './BlockRenderer';
 import BioCardRenderer from './BioCardRenderer';
+import PublicUserPage from './PublicUserPage';
+import UserPageStudio from './UserPageStudio';
+import { parseHandleFromPathname } from './handleUtils';
+import LynkSalesPage from './LynkSalesPage';
+import CheckoutModal, { CheckoutItemPayload } from './CheckoutModal';
+import { parsePriceNumber } from './orderTypes';
 import { OfflineIndicator, PWAInstallButton } from './PWAControls';
 import { auth } from './firebase';
 import { useSiteConfig } from './useSiteConfig';
 import { BioLinkItem, TabKey } from './siteConfig';
 import {
-  BioHubIcon,
   BioHubWordmark,
   BrandLogoProvider
 } from './BioHubLogo';
@@ -148,21 +155,38 @@ export default function App() {
 
   // Hidden Auth View state (null = hidden; opened via contextual button links or #login/#signup/#reset/#account)
   const [authView, setAuthView] = useState<AuthMode | null>(null);
+  const [claimedHandle, setClaimedHandle] = useState<string>('');
   // Hidden Admin Panel state (opened via #admin/#dashboard or Account view when signed in as verified admin)
   const [adminOpen, setAdminOpen] = useState(false);
+  // Separate Super Admin Control Panel state (opened strictly via #superadmin or verified admin tools)
+  const [superAdminOpen, setSuperAdminOpen] = useState(false);
+  // Standalone LynK Sales Page state (opened via #sales/#pricing or "Why LynK" links)
+  const [salesOpen, setSalesOpen] = useState(false);
+  // Self-service personalized page & unique handle studio (#my-page)
+  const [myPageOpen, setMyPageOpen] = useState(false);
+  // Public personalized handle route (`/:username` or `/@username`)
+  const [routeHandle, setRouteHandle] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? parseHandleFromPathname(window.location.pathname) : null
+  );
   const [user, setUser] = useState<User | null>(null);
   const [, setUserVersion] = useState(0);
   const [authReady, setAuthReady] = useState(false);
 
-  const { config, hasLiveDoc, lastSyncedAt, isAdmin, isPaidUser, publishConfig } = useSiteConfig(
+  const { config, hasLiveDoc, lastSyncedAt, isAdmin, isPaidUser, userPlan, publishConfig } = useSiteConfig(
     user,
     authReady
   );
 
   // Custom logo & inherited theme apply strictly to Website and Offers pages only.
-  // The BioHub Link in Bio page always retains the default BioHub logo and theme.
+  // The LynK Link in Bio page always retains the default LynK logo and theme.
   const isCustomBrandScope =
-    authView === null && !adminOpen && (activeView === 'website' || activeView === 'main');
+    authView === null &&
+    !adminOpen &&
+    !superAdminOpen &&
+    !salesOpen &&
+    !myPageOpen &&
+    !routeHandle &&
+    (activeView === 'website' || activeView === 'main');
   const activeBrandLogoUrl = isCustomBrandScope ? config.branding?.customLogoUrl || '' : '';
 
   useEffect(() => {
@@ -176,7 +200,7 @@ export default function App() {
   const tabLabels: Record<TabKey, string> = {
     bio: 'Links',
     main: config.masterkit.tabLabel?.trim() || 'Offers',
-    website: 'Website'
+    website: config.website.mode === 'storefront' ? 'Storefront' : 'Website'
   };
 
   useEffect(() => {
@@ -196,27 +220,66 @@ export default function App() {
   useEffect(() => {
     const syncFromHash = () => {
       const hash = window.location.hash.toLowerCase();
-      if (hash === '#admin' || hash === '#dashboard') {
+      if (hash === '#superadmin' || hash === '#saas-admin') {
         setAuthView(null);
+        setAdminOpen(false);
+        setSalesOpen(false);
+        setSuperAdminOpen(true);
+      } else if (hash === '#admin' || hash === '#dashboard') {
+        setAuthView(null);
+        setSalesOpen(false);
+        setSuperAdminOpen(false);
         setAdminOpen(true);
+      } else if (hash === '#my-page' || hash === '#mypage') {
+        setAuthView(null);
+        setAdminOpen(false);
+        setSuperAdminOpen(false);
+        setSalesOpen(false);
+        setMyPageOpen(true);
+      } else if (hash === '#sales' || hash === '#pricing' || hash === '#why-lynk') {
+        setAuthView(null);
+        setAdminOpen(false);
+        setSuperAdminOpen(false);
+        setMyPageOpen(false);
+        setSalesOpen(true);
       } else if (hash === '#login' || hash === '#account') {
         setAdminOpen(false);
+        setSuperAdminOpen(false);
+        setSalesOpen(false);
+        setMyPageOpen(false);
         setAuthView('login');
       } else if (hash === '#signup') {
         setAdminOpen(false);
+        setSuperAdminOpen(false);
+        setSalesOpen(false);
+        setMyPageOpen(false);
         setAuthView('signup');
       } else if (hash === '#reset') {
         setAdminOpen(false);
+        setSuperAdminOpen(false);
+        setSalesOpen(false);
+        setMyPageOpen(false);
         setAuthView('reset');
       }
     };
+    const syncFromPath = () => {
+      setRouteHandle(parseHandleFromPathname(window.location.pathname));
+    };
     syncFromHash();
+    syncFromPath();
     window.addEventListener('hashchange', syncFromHash);
-    return () => window.removeEventListener('hashchange', syncFromHash);
+    window.addEventListener('popstate', syncFromPath);
+    return () => {
+      window.removeEventListener('hashchange', syncFromHash);
+      window.removeEventListener('popstate', syncFromPath);
+    };
   }, []);
 
   const openAuth = (mode: AuthMode = 'login') => {
     setAdminOpen(false);
+    setSuperAdminOpen(false);
+    setSalesOpen(false);
+    setMyPageOpen(false);
     setAuthView(mode);
     if (window.location.hash !== `#${mode}`) {
       window.history.replaceState(null, '', `#${mode}`);
@@ -224,8 +287,45 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const openMyPage = () => {
+    setAuthView(null);
+    setAdminOpen(false);
+    setSuperAdminOpen(false);
+    setSalesOpen(false);
+    setMyPageOpen(true);
+    if (window.location.hash !== '#my-page') {
+      window.history.replaceState(null, '', '#my-page');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const navigateToHandle = (handle: string) => {
+    setAuthView(null);
+    setAdminOpen(false);
+    setSuperAdminOpen(false);
+    setSalesOpen(false);
+    setMyPageOpen(false);
+    window.history.pushState(null, '', `/${handle}`);
+    setRouteHandle(handle);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const navigateToRoot = () => {
+    setAuthView(null);
+    setAdminOpen(false);
+    setSuperAdminOpen(false);
+    setSalesOpen(false);
+    setMyPageOpen(false);
+    window.history.pushState(null, '', '/');
+    setRouteHandle(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const openAdmin = () => {
     setAuthView(null);
+    setSuperAdminOpen(false);
+    setSalesOpen(false);
+    setMyPageOpen(false);
     setAdminOpen(true);
     if (window.location.hash !== '#admin') {
       window.history.replaceState(null, '', '#admin');
@@ -233,11 +333,38 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const openSuperAdmin = () => {
+    setAuthView(null);
+    setAdminOpen(false);
+    setSalesOpen(false);
+    setMyPageOpen(false);
+    setSuperAdminOpen(true);
+    if (window.location.hash !== '#superadmin') {
+      window.history.replaceState(null, '', '#superadmin');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openSales = () => {
+    setAuthView(null);
+    setAdminOpen(false);
+    setSuperAdminOpen(false);
+    setMyPageOpen(false);
+    setSalesOpen(true);
+    if (window.location.hash !== '#sales') {
+      window.history.replaceState(null, '', '#sales');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const closeOverlay = () => {
     setAuthView(null);
     setAdminOpen(false);
+    setSuperAdminOpen(false);
+    setSalesOpen(false);
+    setMyPageOpen(false);
     if (
-      ['#login', '#signup', '#reset', '#account', '#admin', '#dashboard'].includes(
+      ['#login', '#signup', '#reset', '#account', '#my-page', '#mypage', '#admin', '#superadmin', '#saas-admin', '#dashboard', '#sales', '#pricing', '#why-lynk'].includes(
         window.location.hash.toLowerCase()
       )
     ) {
@@ -257,6 +384,8 @@ export default function App() {
   // Consultation Modal State
   const [modalOpen, setModalOpen] = useState(false);
   const [modalTitle, setModalTitle] = useState('');
+  // Direct Checkout & COD Modal State
+  const [checkoutItem, setCheckoutItem] = useState<CheckoutItemPayload | null>(null);
 
   // Modal Form State
   const [bookingSubmitted, setBookingSubmitted] = useState(false);
@@ -279,7 +408,7 @@ export default function App() {
   const [scrollProgress, setScrollProgress] = useState(0);
 
   useEffect(() => {
-    if (activeView === 'bio' || authView !== null || adminOpen) {
+    if (activeView === 'bio' || authView !== null || adminOpen || salesOpen) {
       setScrollProgress(0);
       return;
     }
@@ -295,7 +424,7 @@ export default function App() {
       window.removeEventListener('scroll', updateProgress);
       window.removeEventListener('resize', updateProgress);
     };
-  }, [activeView, authView, adminOpen]);
+  }, [activeView, authView, adminOpen, salesOpen]);
 
   const toggleItem = (index: number) => {
     setTicked(prev => ({
@@ -413,30 +542,70 @@ export default function App() {
     .filter(Boolean);
 
   const activeTabIndex = Math.max(0, enabledTabs.indexOf(activeView));
-  const overlayActive = authView !== null || adminOpen;
+  const overlayActive = authView !== null || adminOpen || superAdminOpen || salesOpen || myPageOpen;
 
-  const capabilityTiles = [
-    {
-      icon: <Link2 className="w-6 h-6 text-[#ffcc00]" />,
-      label: 'Share Links'
-    },
-    {
-      icon: <ShoppingBag className="w-6 h-6 text-white" />,
-      label: 'Sell Products'
-    },
-    {
-      icon: <CalendarCheck className="w-6 h-6 text-white" />,
-      label: 'Book Services'
-    },
-    {
-      icon: <TrendingUp className="w-6 h-6 text-[#ff3b3b]" />,
-      label: 'Track Growth'
-    },
-    {
-      icon: <Users className="w-6 h-6 text-[#ffcc00]" />,
-      label: 'Grow Audience'
-    }
-  ];
+  const sharedSocialIcons = {
+    tiktok: <TikTokIcon className="w-4 h-4" />,
+    instagram: <InstagramIcon className="w-4 h-4" />,
+    whatsapp: <WhatsAppIcon className="w-4 h-4" />,
+    whatsappLarge: <WhatsAppIcon className="w-[18px] h-[18px]" />,
+    github: <GitHubIcon className="w-4 h-4" />
+  };
+
+  if (myPageOpen && user) {
+    return (
+      <BrandLogoProvider customLogoUrl="">
+        <UserPageStudio
+          user={user}
+          initialHandle={claimedHandle}
+          socialIcons={sharedSocialIcons}
+          onOpenLiveHandle={navigateToHandle}
+          onBack={() => openAuth('login')}
+        />
+        <OfflineIndicator />
+      </BrandLogoProvider>
+    );
+  }
+
+  if (routeHandle && !overlayActive) {
+    return (
+      <BrandLogoProvider customLogoUrl="">
+        <PublicUserPage
+          handle={routeHandle}
+          currentUserUid={user?.uid ?? null}
+          socialIcons={sharedSocialIcons}
+          onClaimHandle={h => {
+            setClaimedHandle(h);
+            if (user) {
+              openMyPage();
+            } else {
+              openAuth('signup');
+            }
+          }}
+          onOpenAccount={() => openAuth('login')}
+          onEditOwnPage={openMyPage}
+          onGoHome={navigateToRoot}
+        />
+        <OfflineIndicator />
+      </BrandLogoProvider>
+    );
+  }
+
+  if (superAdminOpen) {
+    return (
+      <BrandLogoProvider customLogoUrl="">
+        <SuperAdminPanel
+          user={user}
+          authReady={authReady}
+          isAdmin={isAdmin}
+          onOpenAuth={openAuth}
+          onOpenSiteEditor={openAdmin}
+          onClose={closeOverlay}
+        />
+        <OfflineIndicator />
+      </BrandLogoProvider>
+    );
+  }
 
   if (adminOpen) {
     return (
@@ -452,6 +621,7 @@ export default function App() {
             isPaidUser={isPaidUser}
             onPublish={publishConfig}
             onOpenAuth={openAuth}
+            onOpenSuperAdmin={openSuperAdmin}
             onUserUpdated={() => {
               setUser(auth.currentUser);
               setUserVersion(v => v + 1);
@@ -460,6 +630,33 @@ export default function App() {
           />
           <OfflineIndicator />
         </div>
+      </BrandLogoProvider>
+    );
+  }
+
+  if (salesOpen) {
+    return (
+      <BrandLogoProvider customLogoUrl="">
+        <LynkSalesPage
+          config={config}
+          isSignedIn={Boolean(user)}
+          isPaidUser={isPaidUser}
+          enabledTabs={enabledTabs}
+          onClaimHandle={handle => {
+            setClaimedHandle(handle);
+            openAuth(user ? 'login' : 'signup');
+          }}
+          onOpenAuth={mode => {
+            setClaimedHandle('');
+            openAuth(mode);
+          }}
+          onNavigateTab={tab => {
+            closeOverlay();
+            setActiveView(config.tabs[tab] ? tab : enabledTabs[0] ?? 'bio');
+          }}
+          onBack={closeOverlay}
+        />
+        <OfflineIndicator />
       </BrandLogoProvider>
     );
   }
@@ -480,7 +677,7 @@ export default function App() {
           <div className="absolute inset-0 bg-[linear-gradient(160deg,#040406_0%,#090609_48%,#05070e_100%)]" />
           {/* Drifting crimson glow */}
           <div className="bio-mesh-a absolute -top-28 -left-24 w-[560px] h-[560px] rounded-full bg-[radial-gradient(circle,rgba(255,23,23,0.28)_0%,rgba(140,8,18,0.12)_45%,transparent_72%)] blur-3xl" />
-          {/* Drifting warm amber glow on BioHub */}
+          {/* Drifting warm amber glow on LynK */}
           <div className="bio-mesh-b absolute top-1/4 -right-32 w-[520px] h-[520px] rounded-full bg-[radial-gradient(circle,rgba(255,204,0,0.16)_0%,rgba(255,23,23,0.12)_48%,transparent_74%)] blur-3xl" />
           {/* Drifting deep ember glow */}
           <div className="bio-mesh-c absolute -bottom-32 left-1/3 w-[540px] h-[540px] rounded-full bg-[radial-gradient(circle,rgba(229,9,20,0.18)_0%,rgba(10,10,16,0)_72%)] blur-3xl" />
@@ -502,7 +699,7 @@ export default function App() {
               closeOverlay();
               setActiveView(enabledTabs[0] ?? 'bio');
             }}
-            aria-label="BioHub home"
+            aria-label="LynK home"
           >
             <BioHubWordmark size="sm" withIcon forceDefault={!isCustomBrandScope} />
           </button>
@@ -574,7 +771,12 @@ export default function App() {
             user={user}
             authReady={authReady}
             isAdmin={isAdmin}
+            isPaidUser={isPaidUser}
+            userPlan={userPlan}
+            claimedHandle={claimedHandle}
+            onOpenMyPage={openMyPage}
             onOpenAdmin={openAdmin}
+            onOpenSuperAdmin={openSuperAdmin}
             onBack={closeAuth}
             onNavigateTab={tab => {
               closeOverlay();
@@ -583,105 +785,81 @@ export default function App() {
           />
         ) : activeView === 'bio' ? (
           /* =======================================================
-           * BIOHUB — LINK IN BIO REDESIGN
+           * LYNK — CLEAN LINK IN BIO SHOWCASE (untampered default)
            * ======================================================= */
           <div key="bio" className="relative animate-view-morph">
-            <div
-              aria-hidden="true"
-              className="biohub-arc-glow pointer-events-none absolute inset-x-0 top-0 h-[640px]"
-            />
-
-            <section className="relative z-10 max-w-[1120px] mx-auto px-4 sm:px-6 pt-8 pb-16 sm:pt-12 sm:pb-20 lg:py-20">
-              <div
-                className={`grid grid-cols-1 gap-12 lg:gap-10 items-center ${
-                  config.bio.showcase.visible ? 'lg:grid-cols-12' : 'place-items-center'
-                }`}
-              >
-                {/* Left Brand Showcase (Desktop first, Mobile below the live BioHub card) */}
-                {config.bio.showcase.visible && (
+            <section className="max-w-[1160px] mx-auto px-4 sm:px-6 pt-8 pb-16 sm:pt-12 sm:pb-24">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-center">
+                {/* Left LynK Showcase */}
                 <div className="order-2 lg:order-1 lg:col-span-7 flex flex-col items-center lg:items-start text-center lg:text-left gap-6">
-                  {/* Hero BioHub Lockup (always default BioHub logo on Link in Bio page) */}
                   <div
-                    className="bio-stagger flex items-center gap-4 sm:gap-6 pt-1"
-                    style={{ '--delay': '95ms' } as React.CSSProperties}
+                    className="bio-stagger flex items-center gap-4"
+                    style={{ '--delay': '40ms' } as React.CSSProperties}
                   >
                     <BioHubWordmark size="xl" withSwoosh forceDefault />
-                    <span className="h-12 sm:h-16 w-px bg-white/25" aria-hidden="true" />
-                    <BioHubIcon
-                      variant="color"
-                      forceDefault
-                      className="w-12 h-12 sm:w-16 sm:h-16 lg:w-[74px] lg:h-[74px] shrink-0 drop-shadow-[0_0_24px_rgba(255,23,23,0.4)]"
-                    />
                   </div>
 
-                  {/* Tagline */}
-                  <div
-                    className="bio-stagger space-y-2"
-                    style={{ '--delay': '145ms' } as React.CSSProperties}
+                  <p
+                    className="bio-stagger text-lg sm:text-xl text-[#c8c8d4] max-w-[520px] leading-relaxed"
+                    style={{ '--delay': '100ms' } as React.CSSProperties}
                   >
-                    <p className="text-xl sm:text-2xl lg:text-[28px] font-medium tracking-tight text-white">
-                      {config.bio.showcase.taglineLead}{' '}
-                      <span className="font-['Space_Grotesk'] italic font-bold text-[#ffcc00]">
-                        {config.bio.showcase.taglineAccent}
-                      </span>
-                    </p>
-                    <div
-                      aria-hidden="true"
-                      className="mx-auto lg:mx-0 h-[3px] w-36 rounded-full bg-gradient-to-r from-[#ff1717] via-[#ffcc00] to-transparent"
-                    />
-                  </div>
+                    One clean link for your bio, offers, bookings, and QR codes — built to load fast
+                    and convert on every screen.
+                  </p>
 
-                  {/* 5 Capability Tiles from reference */}
+                  {/* 5 Capability Tiles */}
                   <div
-                    className="bio-stagger grid grid-cols-2 sm:grid-cols-5 gap-2.5 sm:gap-3 w-full max-w-[600px] pt-1"
-                    style={{ '--delay': '200ms' } as React.CSSProperties}
+                    className="bio-stagger grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 w-full max-w-[560px]"
+                    style={{ '--delay': '160ms' } as React.CSSProperties}
                   >
-                    {capabilityTiles.map(tile => (
+                    {[
+                      { icon: <Link2 className="w-4 h-4 text-[#ff3b3b]" />, label: 'Smart links' },
+                      { icon: <ShoppingBag className="w-4 h-4 text-[#ffcc00]" />, label: 'Offers' },
+                      { icon: <TrendingUp className="w-4 h-4 text-[#ff3b3b]" />, label: 'Lead capture' },
+                      { icon: <Users className="w-4 h-4 text-[#ffcc00]" />, label: 'Accounts' },
+                      { icon: <Globe className="w-4 h-4 text-[#ff3b3b]" />, label: 'QR & web' }
+                    ].map(item => (
                       <div
-                        key={tile.label}
-                        className="rounded-2xl bg-[#0b0b0f]/90 border border-white/[0.1] hover:border-[#ff1717]/55 transition-colors px-3 py-4 flex flex-col items-center justify-center gap-2 text-center"
+                        key={item.label}
+                        className="flex flex-col items-center lg:items-start gap-2 p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.08]"
                       >
-                        {tile.icon}
-                        <span className="text-[11px] font-semibold leading-tight text-white/95">
-                          {tile.label}
+                        {item.icon}
+                        <span className="text-xs font-medium text-[#d4d4df] whitespace-nowrap">
+                          {item.label}
                         </span>
                       </div>
                     ))}
                   </div>
 
-                  {/* Primary Action & Brand Pillars */}
+                  {/* Primary CTA + Quiet Link to Standalone Sales Page */}
                   <div
-                    className="bio-stagger flex flex-col items-center lg:items-start gap-4 pt-1"
-                    style={{ '--delay': '250ms' } as React.CSSProperties}
+                    className="bio-stagger flex flex-wrap items-center justify-center lg:justify-start gap-4 pt-1"
+                    style={{ '--delay': '220ms' } as React.CSSProperties}
                   >
                     <button
                       type="button"
-                      onClick={() => openAuth('signup')}
-                      className="biohub-cta-glow link-card-morph group inline-flex items-center gap-2.5 px-8 py-3.5 rounded-full text-white font-bold text-sm sm:text-base cursor-pointer"
+                      onClick={() => {
+                        setClaimedHandle('');
+                        openAuth(user ? 'login' : 'signup');
+                      }}
+                      className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#ff1717] hover:bg-[#e01212] text-sm font-semibold text-white transition-colors cursor-pointer"
                     >
-                      <span className="relative z-10">{config.bio.showcase.ctaLabel}</span>
-                      <ArrowRight className="relative z-10 w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                      <span>{user ? 'Open your account' : 'Create your free LynK'}</span>
+                      <ArrowRight className="w-4 h-4" />
                     </button>
-
-                    <div className="flex items-center gap-2.5 text-[11px] sm:text-xs font-semibold tracking-[0.2em] uppercase text-[#d4d4dc]">
-                      <span>Create</span>
-                      <span className="text-[#ffcc00]" aria-hidden="true">·</span>
-                      <span>Connect</span>
-                      <span className="text-[#ffcc00]" aria-hidden="true">·</span>
-                      <span>Convert</span>
-                      <span className="text-[#ffcc00]" aria-hidden="true">·</span>
-                      <span>Grow</span>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={openSales}
+                      className="inline-flex items-center gap-1.5 px-4 py-3 text-sm font-medium text-[#b8b8c4] hover:text-white transition-colors cursor-pointer"
+                    >
+                      <span>Why LynK &amp; Pricing</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
-                )}
 
-                {/* Right Live Interactive BioHub Phone Card (First on Mobile!) */}
-                <div
-                  className={`order-1 lg:order-2 flex justify-center ${
-                    config.bio.showcase.visible ? 'lg:col-span-5 lg:justify-end' : 'w-full'
-                  }`}
-                >
+                {/* Right Live Untampered LynK Link in Bio Card */}
+                <div className="order-1 lg:order-2 lg:col-span-5 flex justify-center lg:justify-end">
                   <BioCardRenderer
                     bio={config.bio}
                     isSignedIn={Boolean(user)}
@@ -694,7 +872,10 @@ export default function App() {
                       whatsappLarge: <WhatsAppIcon className="w-5 h-5 shrink-0" />,
                       github: <GitHubIcon className="w-4 h-4" />
                     }}
-                    onOpenAccount={() => openAuth('login')}
+                    onOpenAccount={() => {
+                      setClaimedHandle('');
+                      openAuth('login');
+                    }}
                     onShare={handleShareBio}
                     onLinkClick={handleBioLinkClick}
                     onOpenFeatured={target => navigateToMainSection(target)}
@@ -704,7 +885,7 @@ export default function App() {
               </div>
             </section>
             {bioBlocks.length > 0 && (
-              <section className="relative z-10 max-w-[1120px] mx-auto px-4 sm:px-6 pb-16">
+              <section className="relative z-10 max-w-[1160px] mx-auto px-4 sm:px-6 pb-16">
                 <BlockRenderer blocks={bioBlocks} permissions={config.permissions} />
               </section>
             )}
@@ -1146,18 +1327,23 @@ export default function App() {
                             {offer.description}
                           </p>
                         </div>
-                        <a
-                          href={offer.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={`relative z-10 text-center font-bold py-3.5 px-6 rounded-full transition-all hover:-translate-y-0.5 ${
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCheckoutItem({
+                              title: offer.title,
+                              unitPrice: parsePriceNumber(offer.price),
+                              fallbackUrl: offer.url
+                            })
+                          }
+                          className={`relative z-10 w-full text-center font-bold py-3.5 px-6 rounded-full transition-all hover:-translate-y-0.5 cursor-pointer ${
                             offer.featured || idx === 0
                               ? 'bg-[#ff1717] text-white hover:bg-[#e50914] shadow-[0_0_24px_rgba(255,23,23,0.4)]'
                               : 'border border-[#ff1717] text-white hover:bg-[#ff1717]/15'
                           }`}
                         >
                           {offer.ctaLabel}
-                        </a>
+                        </button>
                       </div>
                     </Reveal>
                   ))}
@@ -1218,6 +1404,28 @@ export default function App() {
               </section>
             )}
           </div>
+        ) : config.website.mode === 'storefront' ? (
+          /* =======================================================
+           * MINIMAL STOREFRONT PAGE
+           * ======================================================= */
+          <StorefrontView
+            key="storefront"
+            config={config.website}
+            offersLabel={config.masterkit.tabLabel?.trim() || 'Offers'}
+            enabledTabs={enabledTabs}
+            onSelectTab={tab => {
+              closeOverlay();
+              setActiveView(tab);
+            }}
+            onSelectProduct={item => setCheckoutItem(item)}
+            extraBlocks={
+              websiteBlocks.length > 0 ? (
+                <section className="max-w-[1200px] mx-auto px-5 sm:px-8 pb-16">
+                  <BlockRenderer blocks={websiteBlocks} permissions={config.permissions} />
+                </section>
+              ) : undefined
+            }
+          />
         ) : (
           /* =======================================================
            * WEBSITE PAGE
@@ -1304,13 +1512,28 @@ export default function App() {
                   isWebsiteMode ? 'text-[#66636b]' : 'text-[#8a8a96]'
                 }`}
               >
-                &copy; {new Date().getFullYear()} {config.footer.copyrightName || 'BioHub'}. All rights reserved.
+                &copy; {new Date().getFullYear()} {config.footer.copyrightName || 'LynK'}. All rights reserved.
               </p>
               <div
                 className={`flex items-center gap-2 text-xs ${
                   isWebsiteMode ? 'text-[#525059]' : 'text-[#9a9aa6]'
                 }`}
               >
+                <button
+                  type="button"
+                  onClick={openSales}
+                  className={`transition-colors cursor-pointer whitespace-nowrap ${
+                    isWebsiteMode ? 'hover:text-[#111114]' : 'hover:text-white'
+                  }`}
+                >
+                  Why LynK
+                </button>
+                <span
+                  aria-hidden="true"
+                  className={isWebsiteMode ? 'text-[#111114]/25' : 'text-white/25'}
+                >
+                  &middot;
+                </span>
                 {user ? (
                   <>
                     <button
@@ -1521,6 +1744,11 @@ export default function App() {
           </div>
         </div>
       )}
+      <CheckoutModal
+        open={checkoutItem !== null}
+        item={checkoutItem}
+        onClose={() => setCheckoutItem(null)}
+      />
     </div>
     </BrandLogoProvider>
   );

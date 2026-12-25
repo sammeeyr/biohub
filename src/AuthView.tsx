@@ -8,8 +8,10 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle,
+  Crown,
   Eye,
   EyeOff,
+  KeyRound,
   LayoutDashboard,
   Lock,
   LogOut,
@@ -30,6 +32,8 @@ import {
   updateProfile
 } from 'firebase/auth';
 import {
+  addDoc,
+  collection,
   doc,
   getDoc,
   serverTimestamp,
@@ -53,7 +57,12 @@ interface AuthViewProps {
   user: User | null;
   authReady: boolean;
   isAdmin?: boolean;
+  isPaidUser?: boolean;
+  userPlan?: 'free' | 'pro';
+  claimedHandle?: string;
+  onOpenMyPage?: () => void;
   onOpenAdmin?: () => void;
+  onOpenSuperAdmin?: () => void;
   onBack: () => void;
   onNavigateTab: (tab: 'bio' | 'main' | 'website') => void;
 }
@@ -151,6 +160,7 @@ async function ensureUserProfileDoc(currentUser: User): Promise<string> {
       displayName: cleanName,
       email: cleanEmail,
       authProvider,
+      plan: 'free',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
@@ -166,12 +176,17 @@ export default function AuthView({
   user,
   authReady,
   isAdmin = false,
+  isPaidUser = false,
+  userPlan = 'free',
+  claimedHandle = '',
+  onOpenMyPage,
   onOpenAdmin,
+  onOpenSuperAdmin,
   onBack,
   onNavigateTab
 }: AuthViewProps) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
-  const [fullName, setFullName] = useState('');
+  const [fullName, setFullName] = useState(claimedHandle || '');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -186,6 +201,9 @@ export default function AuthView({
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
   const [checkingVerify, setCheckingVerify] = useState(false);
+  const [requestingPro, setRequestingPro] = useState(false);
+  const [proRequested, setProRequested] = useState(false);
+  const [sendingReset, setSendingReset] = useState(false);
 
   useEffect(() => {
     setMode(initialMode);
@@ -346,11 +364,50 @@ export default function AuthView({
     }
   };
 
+  const handleRequestProUpgrade = async () => {
+    if (!user || !user.email || !user.emailVerified) return;
+    setRequestingPro(true);
+    setErrorMsg(null);
+    setInfoMsg(null);
+    try {
+      const cleanName = sanitizeDisplayName(profileName || user.displayName || '', user.email);
+      await addDoc(collection(db, 'leadSubmissions'), {
+        name: cleanName.slice(0, 100),
+        email: user.email.trim().slice(0, 160),
+        message: `Pro account upgrade request for UID ${user.uid}. Please enable Pro access after payment confirmation.`,
+        sourceBlockId: 'account-pro-upgrade',
+        createdAt: serverTimestamp()
+      });
+      setProRequested(true);
+      setInfoMsg('Upgrade request sent. We received your request and will activate Pro once approved.');
+    } catch {
+      setErrorMsg('Could not submit your upgrade request right now. Please try again.');
+    } finally {
+      setRequestingPro(false);
+    }
+  };
+
+  const handleAccountPasswordReset = async () => {
+    if (!user?.email) return;
+    setSendingReset(true);
+    setErrorMsg(null);
+    setInfoMsg(null);
+    try {
+      await sendPasswordResetEmail(auth, user.email);
+      setInfoMsg(`Password reset email sent to ${user.email}.`);
+    } catch (err) {
+      setErrorMsg(getFriendlyAuthError(err));
+    } finally {
+      setSendingReset(false);
+    }
+  };
+
   const handleSignOut = async () => {
     setErrorMsg(null);
     await signOut(auth);
     setPassword('');
     setConfirmPassword('');
+    setProRequested(false);
     setMode('login');
   };
 
@@ -405,10 +462,12 @@ export default function AuthView({
                 </h1>
                 <p className="mt-1.5 text-sm text-[#a1a1ad]">
                   {mode === 'signup'
-                    ? 'New here? Set up your private account in seconds.'
+                    ? claimedHandle
+                      ? `Setting up your LynK account for lynk.com/${claimedHandle}`
+                      : 'New here? Set up your LynK account in seconds.'
                     : mode === 'reset'
                     ? "Enter your account email and we'll send a reset link."
-                    : 'Sign in to access your saved account.'}
+                    : 'Sign in to access your LynK account.'}
                 </p>
               </>
             )}
@@ -504,7 +563,56 @@ export default function AuthView({
                 )}
               </form>
 
+              {/* Account Plan Summary */}
+              <div className="rounded-2xl bg-[#07070c] border border-white/[0.08] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs text-[#9a9aa6]">Current plan</div>
+                  {isPaidUser || userPlan === 'pro' ? (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#ffcc00]">
+                      <Crown className="w-3.5 h-3.5" />
+                      <span>{isAdmin ? 'Admin · Pro' : 'Pro'}</span>
+                    </span>
+                  ) : (
+                    <span className="text-xs font-semibold text-white">Free</span>
+                  )}
+                </div>
+
+                <p className="text-xs text-[#a1a1ad] leading-relaxed">
+                  {isPaidUser || userPlan === 'pro'
+                    ? 'You have full Pro access including custom Website & Offers logo branding and automatic logo-matched themes.'
+                    : 'Free includes your account profile and full site access. Upgrade to Pro to unlock custom branding and theme extraction.'}
+                </p>
+
+                {!isPaidUser && userPlan !== 'pro' && user.emailVerified && (
+                  <button
+                    type="button"
+                    disabled={requestingPro || proRequested}
+                    onClick={() => void handleRequestProUpgrade()}
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#ffcc00] hover:bg-[#ffd633] text-[#111114] text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2"
+                  >
+                    <Crown className="w-3.5 h-3.5" />
+                    <span>
+                      {proRequested
+                        ? 'Upgrade request sent'
+                        : requestingPro
+                        ? 'Sending request…'
+                        : 'Request Pro upgrade'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
               <div className="pt-4 border-t border-white/[0.08] space-y-2.5">
+                {onOpenMyPage && (
+                  <button
+                    type="button"
+                    onClick={onOpenMyPage}
+                    className="w-full py-2.5 rounded-full bg-[#ff1717] hover:bg-[#e01212] text-xs font-bold text-white transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <UserIcon className="w-3.5 h-3.5" />
+                    <span>My LynK Page &amp; Handle</span>
+                  </button>
+                )}
                 {isAdmin && onOpenAdmin && (
                   <button
                     type="button"
@@ -513,6 +621,28 @@ export default function AuthView({
                   >
                     <LayoutDashboard className="w-3.5 h-3.5" />
                     <span>Open Admin Panel</span>
+                  </button>
+                )}
+                {isAdmin && onOpenSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={onOpenSuperAdmin}
+                    className="w-full py-2.5 rounded-full bg-white/[0.06] border border-white/[0.15] text-xs font-bold text-[#ffcc00] hover:bg-white/[0.12] transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Crown className="w-3.5 h-3.5" />
+                    <span>Open Super Admin Panel</span>
+                  </button>
+                )}
+
+                {user.providerData.some(p => p.providerId === 'password') && (
+                  <button
+                    type="button"
+                    disabled={sendingReset}
+                    onClick={() => void handleAccountPasswordReset()}
+                    className="w-full py-2.5 rounded-full bg-white/[0.05] border border-white/[0.1] text-xs font-semibold text-[#e4e4ec] hover:border-white/25 inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>{sendingReset ? 'Sending reset link…' : 'Send password reset email'}</span>
                   </button>
                 )}
 

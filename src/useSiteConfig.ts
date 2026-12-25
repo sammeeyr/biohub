@@ -104,6 +104,9 @@ function sanitizeForWrite(next: SiteConfig): SiteConfig {
       }))
     },
     website: {
+      mode: next.website.mode === 'storefront' ? 'storefront' : 'website',
+      storefrontTitle: (next.website.storefrontTitle || 'Shop Curated Essentials').trim().slice(0, 100),
+      storefrontSubtitle: (next.website.storefrontSubtitle || '').trim().slice(0, 200),
       availability: next.website.availability.trim(),
       headline: next.website.headline.trim(),
       headlineAccent: next.website.headlineAccent.trim(),
@@ -234,27 +237,29 @@ export function useSiteConfig(user: User | null, authReady: boolean) {
     };
   }, [authReady, user]);
 
-  // Read private user profile plan flag for paid-exclusive feature gating
+  // Live subscription to private user profile plan flag for paid-exclusive feature gating
   useEffect(() => {
-    let active = true;
     if (!authReady || !user || !user.emailVerified) {
       setUserPlan('free');
       return;
     }
-    getDoc(doc(db, 'users', user.uid))
-      .then(snap => {
-        if (!active) return;
+    const ref = doc(db, 'users', user.uid);
+    const unsubscribe = onSnapshot(
+      ref,
+      snap => {
         const data = snap.exists() ? (snap.data() as { plan?: unknown; isPro?: unknown }) : null;
         const paid =
-          data?.plan === 'pro' || data?.plan === 'paid' || data?.isPro === true;
+          data?.plan === 'pro' ||
+          data?.plan === 'agency' ||
+          data?.plan === 'paid' ||
+          data?.isPro === true;
         setUserPlan(paid ? 'pro' : 'free');
-      })
-      .catch(() => {
-        if (active) setUserPlan('free');
-      });
-    return () => {
-      active = false;
-    };
+      },
+      () => {
+        setUserPlan('free');
+      }
+    );
+    return unsubscribe;
   }, [authReady, user]);
 
   const isAdmin = Boolean(
@@ -297,6 +302,7 @@ export function useSiteConfig(user: User | null, authReady: boolean) {
     hasLiveDoc,
     lastSyncedAt,
     isAdmin,
+    userPlan,
     isPaidUser,
     publishConfig
   };

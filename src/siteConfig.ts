@@ -114,6 +114,9 @@ export interface SiteConfig {
     faqs: FaqItem[];
   };
   website: {
+    mode?: 'website' | 'storefront';
+    storefrontTitle?: string;
+    storefrontSubtitle?: string;
     availability: string;
     headline: string;
     headlineAccent: string;
@@ -143,7 +146,7 @@ export const BUILTIN_ASSETS = [
   { label: 'CT RealtyOS Snapshot', url: '/assets/portfolio/realtyos.png' },
   { label: 'MedSpaOS Snapshot', url: '/assets/portfolio/medspaos.png' },
   { label: 'RecruitByCT Snapshot', url: '/assets/portfolio/recruitbyct.png' },
-  { label: 'BioHub Snapshot', url: '/assets/portfolio/linkhub.png' }
+  { label: 'LynK Snapshot', url: '/assets/portfolio/linkhub.png' }
 ];
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = {
@@ -221,7 +224,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
       visible: true,
       taglineLead: 'Your entire digital world.',
       taglineAccent: 'One link.',
-      ctaLabel: 'Start With BioHub'
+      ctaLabel: 'Create your free LynK'
     }
   },
   masterkit: {
@@ -298,6 +301,9 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     ]
   },
   website: {
+    mode: 'website',
+    storefrontTitle: 'Shop Curated Essentials',
+    storefrontSubtitle: 'Direct checkout worldwide or pay on delivery where available.',
     availability: 'Available for select projects · Abuja & Worldwide',
     headline: 'Websites, Apps & AI Systems Built to',
     headlineAccent: 'Convert.',
@@ -384,17 +390,17 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
         imageAlt: 'Snapshot of Cube Tech Consults recruitment and live career page studio'
       },
       {
-        title: 'BioHub',
+        title: 'LynK',
         category: 'Web Apps',
         tag: 'Creator & Brand Hub',
         summary:
-          'Conversion-focused link-in-bio, interactive AI App Security self-audit, and agency website brought together in a single fast, animated obsidian-and-crimson hub.',
+          'Link-in-bio page, offers hub, interactive self-audit, and agency website brought together in one fast, editable workspace.',
         outcome: 'Links · Offers · Website',
         stack: ['React & Vite', 'Interactive Audit', 'Responsive UI'],
         url: 'https://linkhub-iamsea-iota.vercel.app/',
         domain: 'linkhub-iamsea-iota.vercel.app',
         image: '/assets/portfolio/linkhub.png',
-        imageAlt: 'Snapshot of BioHub link-in-bio homepage'
+        imageAlt: 'Snapshot of LynK link-in-bio homepage'
       }
     ],
     testimonials: [
@@ -422,7 +428,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     creditName: 'iamSea AI',
     poweredBy: 'Powered by Cube Tech Enterprises · RC8364737',
     tagline: 'Innovate, Automate, Elevate',
-    copyrightName: 'BioHub'
+    copyrightName: 'LynK'
   },
   blocks: [],
   permissions: {
@@ -474,6 +480,15 @@ export function mergeSiteConfig(raw: Partial<SiteConfig> | null | undefined): Si
     website: {
       ...DEFAULT_SITE_CONFIG.website,
       ...(raw.website || {}),
+      mode: raw.website?.mode === 'storefront' ? 'storefront' : 'website',
+      storefrontTitle:
+        typeof raw.website?.storefrontTitle === 'string' && raw.website.storefrontTitle.trim()
+          ? raw.website.storefrontTitle
+          : DEFAULT_SITE_CONFIG.website.storefrontTitle,
+      storefrontSubtitle:
+        typeof raw.website?.storefrontSubtitle === 'string'
+          ? raw.website.storefrontSubtitle
+          : DEFAULT_SITE_CONFIG.website.storefrontSubtitle,
       services: Array.isArray(raw.website?.services)
         ? raw.website.services.slice(0, 9)
         : DEFAULT_SITE_CONFIG.website.services,

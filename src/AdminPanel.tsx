@@ -30,10 +30,13 @@ import {
   Save,
   Settings,
   Shield,
+  ShoppingBag,
   SlidersHorizontal,
+  Store,
   Trash2,
   Upload,
   User as UserIcon,
+  Users,
   X
 } from 'lucide-react';
 import { User, signOut } from 'firebase/auth';
@@ -57,6 +60,9 @@ import { SITE_CONFIG_BOUNDS } from './useSiteConfig';
 import { BioHubIcon, BioHubWordmark, BrandLogoProvider } from './BioHubLogo';
 import AdminBrandingSection from './AdminBrandingSection';
 import AdminQRCodeSection from './AdminQRCodeSection';
+import AdminOrdersView from './AdminOrdersView';
+import AdminStorefrontSection from './AdminStorefrontSection';
+import AdminCustomersSection from './AdminCustomersSection';
 import BlocksBuilder from './BlocksBuilder';
 import SubmissionsInbox from './SubmissionsInbox';
 import BioTemplateGallery from './BioTemplateGallery';
@@ -83,7 +89,10 @@ type AdminSection =
   | 'bio'
   | 'masterkit'
   | 'website'
+  | 'storefront'
   | 'inbox'
+  | 'orders'
+  | 'customers'
   | 'profile';
 
 interface AdminPanelProps {
@@ -96,6 +105,7 @@ interface AdminPanelProps {
   isPaidUser: boolean;
   onPublish: (next: SiteConfig) => Promise<void>;
   onOpenAuth: (mode: 'login' | 'signup') => void;
+  onOpenSuperAdmin?: () => void;
   onUserUpdated?: () => void;
   onClose: () => void;
 }
@@ -238,6 +248,7 @@ export default function AdminPanel({
   isPaidUser,
   onPublish,
   onOpenAuth,
+  onOpenSuperAdmin,
   onUserUpdated,
   onClose
 }: AdminPanelProps) {
@@ -425,7 +436,7 @@ export default function AdminPanel({
               ? `Signed in as ${user.email}${
                   user.emailVerified ? '' : ' (email not verified)'
                 }. Use a verified admin account to manage site content.`
-              : 'Sign in with a verified admin account to open the BioHub back office.'}
+              : 'Sign in with a verified admin account to open the LynK back office.'}
           </p>
           <div className="flex flex-wrap justify-center gap-2.5 pt-2">
             <button
@@ -456,17 +467,20 @@ export default function AdminPanel({
       heading: 'Workspace',
       items: [
         { key: 'overview', label: 'Overview', icon: LayoutDashboard },
+        { key: 'orders', label: 'Orders', icon: ShoppingBag },
+        { key: 'storefront', label: 'Storefront', icon: Store },
+        { key: 'inbox', label: 'Inbox', icon: Inbox },
+        { key: 'customers', label: 'Customers', icon: Users },
         { key: 'qrcode', label: 'QR Code', icon: QrCode },
         { key: 'branding', label: 'Branding', icon: Palette },
         { key: 'tabs', label: 'Tabs & Footer', icon: SlidersHorizontal },
-        { key: 'blocks', label: 'Blocks (25)', icon: LayoutGrid },
-        { key: 'inbox', label: 'Inbox', icon: Inbox }
+        { key: 'blocks', label: 'Blocks (25)', icon: LayoutGrid }
       ]
     },
     {
       heading: 'Site pages',
       items: [
-        { key: 'bio', label: 'BioHub', icon: Link2 },
+        { key: 'bio', label: 'LynK Page', icon: Link2 },
         { key: 'masterkit', label: 'Offers', icon: Shield },
         { key: 'website', label: 'Website', icon: Globe }
       ]
@@ -480,10 +494,17 @@ export default function AdminPanel({
   const allNavItems = navGroups.flatMap(g => g.items);
   const activeNavItem = allNavItems.find(item => item.key === section) ?? allNavItems[0];
 
+  const thirdTabIsStorefront = draft.website.mode === 'storefront';
   const tabMeta: { key: TabKey; label: string; desc: string }[] = [
-    { key: 'bio', label: 'Links (BioHub)', desc: 'Profile card, templates, quick links & showcase.' },
+    { key: 'bio', label: 'Links (LynK)', desc: 'Profile card, templates, quick links & showcase.' },
     { key: 'main', label: draft.masterkit.tabLabel || 'Offers', desc: 'Offer type, deals, interactive score & FAQ page.' },
-    { key: 'website', label: 'Website', desc: 'Services, live project snapshots & testimonials.' }
+    {
+      key: 'website',
+      label: thirdTabIsStorefront ? 'Storefront' : 'Website',
+      desc: thirdTabIsStorefront
+        ? 'Minimal product storefront with per-item COD checkout.'
+        : 'Services, live project snapshots & testimonials.'
+    }
   ];
 
   const displayName = user?.displayName || user?.email?.split('@')[0] || 'Admin';
@@ -511,7 +532,7 @@ export default function AdminPanel({
         <button
           type="button"
           onClick={onClose}
-          title="Back to BioHub site"
+          title="Back to LynK site"
           className="flex items-center gap-2.5 min-w-0 cursor-pointer focus:outline-none"
         >
           {collapsed ? (
@@ -590,6 +611,24 @@ export default function AdminPanel({
             })}
           </div>
         ))}
+        {onOpenSuperAdmin && (
+          <div className="pt-2 border-t border-white/[0.06]">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenSuperAdmin();
+              }}
+              title={collapsed ? 'Super Admin Panel' : undefined}
+              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-semibold text-[#ffcc00] bg-[#ffcc00]/[0.08] hover:bg-[#ffcc00]/[0.15] border border-[#ffcc00]/25 transition-colors cursor-pointer ${
+                collapsed ? 'justify-center' : ''
+              }`}
+            >
+              <Shield className="w-4 h-4 shrink-0" />
+              {!collapsed && <span className="truncate">Super Admin Panel</span>}
+            </button>
+          </div>
+        )}
       </nav>
 
       {/* Expand Toggle (when collapsed on desktop) + Utility Links */}
@@ -738,7 +777,11 @@ export default function AdminPanel({
           <div className="flex items-center gap-2 shrink-0">
             {(section === 'overview'
               ? dirty
-              : section !== 'profile' && section !== 'inbox' && section !== 'qrcode') && (
+              : section !== 'profile' &&
+                section !== 'inbox' &&
+                section !== 'orders' &&
+                section !== 'customers' &&
+                section !== 'qrcode') && (
               <>
                 {dirty && (
                   <button
@@ -814,6 +857,8 @@ export default function AdminPanel({
           {section !== 'overview' &&
             section !== 'profile' &&
             section !== 'inbox' &&
+            section !== 'orders' &&
+            section !== 'customers' &&
             section !== 'qrcode' && (
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#8a8a96]">
               <div className="flex flex-wrap items-center gap-2 tabular-nums">
@@ -893,6 +938,51 @@ export default function AdminPanel({
                   );
                 })}
               </div>
+
+              <div className="pt-4 border-t border-white/[0.08] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-white">Third tab mode</h3>
+                  <p className="text-xs text-[#9a9aa6]">
+                    Switch your third tab between a minimal product Storefront and your full Website.
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#07070b] border border-white/[0.09] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      mutate(prev => ({
+                        ...prev,
+                        website: { ...prev.website, mode: 'website' }
+                      }))
+                    }
+                    className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      !thirdTabIsStorefront
+                        ? 'bg-[#ff1717] text-white'
+                        : 'text-[#a1a1ad] hover:text-white'
+                    }`}
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                    <span>Website</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      mutate(prev => ({
+                        ...prev,
+                        website: { ...prev.website, mode: 'storefront' }
+                      }))
+                    }
+                    className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      thirdTabIsStorefront
+                        ? 'bg-[#ff1717] text-white'
+                        : 'text-[#a1a1ad] hover:text-white'
+                    }`}
+                  >
+                    <Store className="w-3.5 h-3.5" />
+                    <span>Storefront</span>
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div className={cardCls}>
@@ -963,7 +1053,7 @@ export default function AdminPanel({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#0e0e12] border border-white/[0.08] px-5 py-4">
               <div>
                 <h2 className="font-['Space_Grotesk'] text-sm sm:text-base font-semibold text-white">
-                  Share your BioHub link
+                  Share your LynK link
                 </h2>
                 <p className="text-xs text-[#9a9aa6]">
                   Download a print-ready PNG or SVG QR code for flyers, cards, or social posts.
@@ -2100,10 +2190,10 @@ export default function AdminPanel({
                 setStatus({
                   type: 'ok',
                   msg: next.inheritTheme
-                    ? 'Custom logo & theme colors staged for Website and Offers. BioHub Link in Bio stays default.'
+                    ? 'Custom logo & theme colors staged for Website and Offers. LynK Link in Bio stays default.'
                     : next.customLogoUrl
                     ? 'Custom logo staged for Website and Offers (default theme kept). Click Publish live to save.'
-                    : 'Default BioHub logo & theme restored in draft. Click Publish live to save.'
+                    : 'Default LynK logo & theme restored in draft. Click Publish live to save.'
                 });
               }}
               onRequestUpgrade={() => selectSection('masterkit')}
@@ -2126,12 +2216,28 @@ export default function AdminPanel({
         {section === 'qrcode' && (
           <AdminQRCodeSection
             displayName={draft.bio.displayName}
-            brandName={draft.footer.copyrightName || draft.footer.creditName || 'BioHub'}
+            brandName={draft.footer.copyrightName || draft.footer.creditName || 'LynK'}
             whatsappUrl={draft.bio.whatsappUrl}
           />
         )}
 
         {section === 'inbox' && <SubmissionsInbox />}
+
+        {section === 'storefront' && user && (
+          <AdminStorefrontSection
+            websiteConfig={draft.website}
+            onChangeWebsite={nextWebsite =>
+              mutate(prev => ({ ...prev, website: nextWebsite }))
+            }
+            actorUid={user.uid}
+            actorEmail={user.email || ''}
+          />
+        )}
+
+        {section === 'orders' && user && (
+          <AdminOrdersView actorUid={user.uid} actorEmail={user.email || ''} />
+        )}
+        {section === 'customers' && <AdminCustomersSection currentAdminUid={user?.uid} />}
 
         {section === 'profile' && user && (
           <ProfileSettings

@@ -120,7 +120,7 @@ export default function BioCardRenderer({
     <div className="relative z-10 flex items-center justify-between gap-2 mb-5">
       {light ? (
         <span className="font-['Space_Grotesk'] text-sm font-bold tracking-tight text-[#141416]">
-          BioHub
+          LynK
         </span>
       ) : (
         <BioHubWordmark size="xs" withIcon forceDefault />
@@ -142,7 +142,7 @@ export default function BioCardRenderer({
         <button
           type="button"
           onClick={onShare}
-          aria-label="Copy BioHub link"
+          aria-label="Copy LynK link"
           className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
             light
               ? 'bg-[#141416]/[0.05] border-[#141416]/[0.12] text-[#141416] hover:bg-[#141416] hover:text-white'
@@ -193,7 +193,7 @@ export default function BioCardRenderer({
                 <button
                   type="button"
                   onClick={onShare}
-                  aria-label="Copy BioHub link"
+                  aria-label="Copy LynK link"
                   className="w-7 h-7 rounded-sm border border-[#dac5a7]/15 text-[#dac5a7]/80 hover:text-[#dac5a7] hover:border-[#dac5a7]/40 flex items-center justify-center transition-colors cursor-pointer"
                 >
                   {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
@@ -364,7 +364,7 @@ export default function BioCardRenderer({
                 <button
                   type="button"
                   onClick={onShare}
-                  aria-label="Copy BioHub link"
+                  aria-label="Copy LynK link"
                   className="w-8 h-8 rounded-lg bg-[#141417] border border-white/[0.1] text-zinc-200 hover:border-[#eab308]/60 flex items-center justify-center transition-colors cursor-pointer"
                 >
                   {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
@@ -552,7 +552,7 @@ export default function BioCardRenderer({
                 <button
                   type="button"
                   onClick={onShare}
-                  aria-label="Copy BioHub link"
+                  aria-label="Copy LynK link"
                   className="w-7 h-7 rounded-lg bg-black/35 border border-white/[0.12] text-zinc-200 hover:border-[#ef3e36] flex items-center justify-center transition-colors cursor-pointer"
                 >
                   {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}

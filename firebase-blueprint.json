@@ -2,12 +2,12 @@
   "entities": {
     "UserProfile": {
       "title": "User Profile",
-      "description": "Private profile document for an authenticated BioHub / iamSea AI user.",
+      "description": "Private profile and SaaS subscription record for a LynK user account.",
       "type": "object",
       "properties": {
         "uid": {
           "type": "string",
-          "description": "Firebase Auth UID matching the document ID.",
+          "description": "Firebase Auth UID or pre-provisioned record ID matching the document ID.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
@@ -21,15 +21,41 @@
         "email": {
           "type": "string",
           "format": "email",
-          "description": "Verified account email address (PII).",
+          "description": "Account email address (PII).",
           "minLength": 3,
           "maxLength": 160,
           "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
         },
         "authProvider": {
           "type": "string",
-          "description": "Sign-in provider used when creating the account.",
-          "enum": ["google", "password"]
+          "description": "Sign-in provider used when creating the account (or manual when pre-provisioned by Super Admin).",
+          "enum": ["google", "password", "manual"]
+        },
+        "plan": {
+          "type": "string",
+          "description": "Subscription tier (defaults to free on self-create; modifiable strictly by verified admins).",
+          "enum": ["free", "pro", "agency"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Account lifecycle status managed by Super Admin.",
+          "enum": ["active", "trial", "suspended"]
+        },
+        "handle": {
+          "type": "string",
+          "description": "Optional claimed LynK bio handle.",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "mrr": {
+          "type": "number",
+          "description": "Optional monthly recurring revenue attributed to this customer (USD)."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Internal Super Admin notes for this account (never visible to regular users).",
+          "minLength": 0,
+          "maxLength": 500
         },
         "createdAt": {
           "type": "string",
@@ -43,6 +69,90 @@
         }
       },
       "required": ["uid", "displayName", "email", "authProvider", "createdAt", "updatedAt"]
+    },
+    "SaasPlan": {
+      "title": "SaaS Plan",
+      "description": "Subscription tier definition managed from the Super Admin Control Panel.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[a-z0-9_\\-]+$" },
+        "description": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "priceMonthly": { "type": "number" },
+        "priceYearly": { "type": "number" },
+        "maxLinks": { "type": "number" },
+        "customBranding": { "type": "boolean" },
+        "qrExports": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "features": { "type": "array", "description": "Up to 12 short feature bullet strings." },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": ["id", "name", "slug", "description", "priceMonthly", "priceYearly", "maxLinks", "customBranding", "qrExports", "active", "features", "updatedAt", "updatedBy"]
+    },
+    "AdminAuditLog": {
+      "title": "Admin Audit Log",
+      "description": "Append-only record of Super Admin CRUD actions across the SaaS control panel.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "action": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "targetType": { "type": "string", "enum": ["user", "plan", "settings", "submission", "order", "product"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetType", "targetId", "summary", "createdAt"]
+    },
+    "SaasSettings": {
+      "title": "SaaS Platform Settings",
+      "description": "Global platform configuration managed by Super Admins.",
+      "type": "object",
+      "properties": {
+        "allowSignups": { "type": "boolean" },
+        "maintenanceMode": { "type": "boolean" },
+        "defaultPlan": { "type": "string", "enum": ["free", "pro", "agency"] },
+        "trialDays": { "type": "number" },
+        "supportEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "announcement": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": ["allowSignups", "maintenanceMode", "defaultPlan", "trialDays", "supportEmail", "announcement", "updatedAt", "updatedBy"]
     },
     "AdminRecord": {
       "title": "Admin Record",
@@ -61,43 +171,15 @@
       "description": "Live editable content and tab visibility settings published from the admin panel.",
       "type": "object",
       "properties": {
-        "tabs": {
-          "type": "object",
-          "description": "Visibility toggles for Links, Masterkit, and Website tabs."
-        },
-        "bio": {
-          "type": "object",
-          "description": "Editable BioHub link-in-bio content, socials, links, featured card, and showcase."
-        },
-        "masterkit": {
-          "type": "object",
-          "description": "Editable AI App Security Masterkit hero, offers, and FAQs."
-        },
-        "website": {
-          "type": "object",
-          "description": "Editable Website agency hero, services, portfolio projects, and testimonials."
-        },
-        "footer": {
-          "type": "object",
-          "description": "Editable global footer credits and tagline."
-        },
-        "blocks": {
-          "type": "array",
-          "description": "Ordered responsive content blocks (up to 40) displayed on Links, Masterkit, or Website."
-        },
-        "permissions": {
-          "type": "object",
-          "description": "Admin-controlled feature permissions including allowCustomHtml."
-        },
-        "branding": {
-          "type": "object",
-          "description": "Pro-exclusive custom website logo URL and optional inherited brand theme colors (primaryColor, secondaryColor, inheritTheme)."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of the last published update."
-        },
+        "tabs": { "type": "object", "description": "Visibility toggles for Links, Masterkit, and Website tabs." },
+        "bio": { "type": "object", "description": "Editable LynK link-in-bio content, socials, links, featured card, and showcase." },
+        "masterkit": { "type": "object", "description": "Editable AI App Security Masterkit hero, offers, and FAQs." },
+        "website": { "type": "object", "description": "Editable Website agency hero, services, portfolio projects, and testimonials." },
+        "footer": { "type": "object", "description": "Editable global footer credits and tagline." },
+        "blocks": { "type": "array", "description": "Ordered responsive content blocks (up to 40) displayed on Links, Masterkit, or Website." },
+        "permissions": { "type": "object", "description": "Admin-controlled feature permissions including allowCustomHtml." },
+        "branding": { "type": "object", "description": "Pro-exclusive custom website logo URL and optional inherited brand theme colors." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of the last published update." },
         "updatedBy": {
           "type": "string",
           "description": "Admin UID that published this update.",
@@ -146,12 +228,161 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["name", "email", "date", "slot", "notes", "sourceBlockId", "createdAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order placed via direct checkout or Cash on Delivery (COD), processed by verified admins.",
+      "type": "object",
+      "properties": {
+        "orderRef": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "customerEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160, "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" },
+        "customerPhone": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "shippingAddress": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "itemTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "quantity": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "deliveryFee": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["USD", "NGN", "ZAR", "GHS", "KES", "GBP", "EUR"] },
+        "checkoutType": { "type": "string", "enum": ["direct", "cod"] },
+        "paymentMethod": { "type": "string", "enum": ["paystack", "flutterwave", "bank_transfer", "stripe", "paypal", "mukuru", "western_union", "cod"] },
+        "paymentReference": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "paymentStatus": { "type": "string", "enum": ["pending", "awaiting_verification", "paid", "failed", "refunded"] },
+        "orderStatus": { "type": "string", "enum": ["new", "confirmed", "processing", "shipped", "delivered", "cancelled"] },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "adminNotes": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderRef", "customerName", "customerEmail", "customerPhone", "shippingAddress", "itemTitle", "quantity", "unitPrice", "deliveryFee", "totalAmount", "currency", "checkoutType", "paymentMethod", "paymentReference", "paymentStatus", "orderStatus", "notes", "createdAt", "updatedAt"]
+    },
+    "PaymentSettings": {
+      "title": "Payment Settings",
+      "description": "Public checkout configuration for Paystack, Flutterwave, Stripe, PayPal, Bank Transfer, Mukuru, Western Union, and COD (no secret keys).",
+      "type": "object",
+      "properties": {
+        "currency": { "type": "string", "enum": ["USD", "NGN", "ZAR", "GHS", "KES", "GBP", "EUR"] },
+        "codFee": { "type": "number" },
+        "methods": { "type": "object", "description": "Map of enabled states, public checkout URLs, and transfer instructions per payment rail." },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["currency", "codFee", "methods", "updatedAt", "updatedBy"]
+    },
+    "StorefrontProduct": {
+      "title": "Storefront Product",
+      "description": "Minimal storefront catalog item with per-product Cash on Delivery (COD) availability toggle.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 320 },
+        "price": { "type": "number" },
+        "compareAtPrice": { "type": "number" },
+        "imageUrl": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "imageUrls": { "type": "array", "description": "Optional ordered gallery of up to 6 product image URLs (primary cover first)." },
+        "category": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "codAvailable": { "type": "boolean" },
+        "inStock": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": ["id", "title", "description", "price", "compareAtPrice", "imageUrl", "category", "codAvailable", "inStock", "featured", "active", "updatedAt", "updatedBy"]
+    },
+    "HandleReservation": {
+      "title": "Handle Reservation",
+      "description": "Atomic unique handle reservation mapping lowercase username slugs to owner UIDs (non-PII).",
+      "type": "object",
+      "properties": {
+        "handle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 30,
+          "pattern": "^[a-z0-9][a-z0-9_-]{2,29}$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["handle", "ownerUid", "createdAt"]
+    },
+    "UserPage": {
+      "title": "Personalized User Page",
+      "description": "Per-user public LynK page configuration rendered at /:username.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 30,
+          "pattern": "^[a-z0-9][a-z0-9_-]{2,29}$"
+        },
+        "published": { "type": "boolean" },
+        "bio": { "type": "object", "description": "Personalized bio profile, templateId, socials, links (up to 12), featured card, and showcase." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "handle", "published", "bio", "updatedAt"]
     }
   },
   "firestore": {
+    "/handles/{handle}": {
+      "schema": { "$ref": "#/entities/HandleReservation" },
+      "description": "Publicly readable handle lookup enforcing unique username ownership; atomic create and owner/admin delete only."
+    },
+    "/userPages/{userId}": {
+      "schema": { "$ref": "#/entities/UserPage" },
+      "description": "Per-user LynK page configuration; publicly readable when published, writable strictly by owning user or verified admin with matching handle reservation."
+    },
+    "/storefrontProducts/{productId}": {
+      "schema": { "$ref": "#/entities/StorefrontProduct" },
+      "description": "Publicly readable storefront product catalog; full CRUD strictly by verified admins."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Publicly creatable (locked to pending/new) customer orders; readable, updatable, and deletable strictly by verified admins."
+    },
+    "/paymentSettings/{docId}": {
+      "schema": { "$ref": "#/entities/PaymentSettings" },
+      "description": "Publicly readable checkout payment method settings (`live` doc), writable strictly by verified admins."
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private user profile documents isolated strictly to the owning authenticated user."
+      "description": "Private customer profile and SaaS subscription records isolated to owning user (read + displayName update) and verified admins (full CRUD)."
+    },
+    "/saasPlans/{planId}": {
+      "schema": { "$ref": "#/entities/SaasPlan" },
+      "description": "SaaS subscription tier definitions; publicly readable, full CRUD strictly by verified admins."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Append-only audit trail of Super Admin actions; read, create, and delete strictly by verified admins."
+    },
+    "/saasSettings/{docId}": {
+      "schema": { "$ref": "#/entities/SaasSettings" },
+      "description": "Global SaaS platform settings document (`platform`); readable publicly, writable strictly by verified admins."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },

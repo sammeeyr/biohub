@@ -40,7 +40,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       <button
         type="button"
         onClick={handleClick}
-        title={isIOS ? 'Install on iOS' : 'Install BioHub App'}
+        title={isIOS ? 'Install on iOS' : 'Install LynK App'}
         className={`inline-flex items-center justify-center gap-2 rounded-lg border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.09] hover:border-white/[0.22] text-xs font-medium text-[#e4e4ec] hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
           compact ? 'w-9 h-9 p-0' : 'px-3 py-2'
         } ${className}`}
@@ -70,7 +70,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 id="pwa-install-guide-title"
                 className="font-['Space_Grotesk'] text-base font-semibold text-white"
               >
-                Install BioHub on iPhone or iPad
+                Install LynK on iPhone or iPad
               </h3>
               <button
                 type="button"
@@ -89,7 +89,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 Scroll down and select <strong className="text-white">Add to Home Screen</strong>.
               </li>
               <li>
-                Tap <strong className="text-white">Add</strong> to launch BioHub as a standalone app.
+                Tap <strong className="text-white">Add</strong> to launch LynK as a standalone app.
               </li>
             </ol>
             <button

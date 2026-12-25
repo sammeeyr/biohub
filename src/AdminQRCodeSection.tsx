@@ -42,7 +42,7 @@ const STYLE_PRESETS: StylePreset[] = [
   },
   {
     key: 'biohub',
-    label: 'BioHub Red',
+    label: 'LynK Red',
     fg: '#d90416',
     bg: '#ffffff',
     text: '#111114',
@@ -76,27 +76,27 @@ const ERROR_LEVELS: { key: ErrorLevel; label: string }[] = [
   { key: 'H', label: 'H (30%)' }
 ];
 
-// Always uses the canonical default BioHub mark (independent of Website/Offers custom logo)
+// Always uses the canonical default LynK mark (independent of Website/Offers custom logo)
 function buildBioHubMarkSvg(cutoutColor: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
     <defs>
-      <linearGradient id="bhqr-r" x1="8" y1="6" x2="48" y2="34" gradientUnits="userSpaceOnUse">
+      <linearGradient id="lkqr-r" x1="10" y1="6" x2="54" y2="38" gradientUnits="userSpaceOnUse">
         <stop offset="0%" stop-color="#ff2e2e"/>
         <stop offset="100%" stop-color="#d90416"/>
       </linearGradient>
-      <linearGradient id="bhqr-g" x1="12" y1="30" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <linearGradient id="lkqr-g" x1="12" y1="30" x2="56" y2="58" gradientUnits="userSpaceOnUse">
         <stop offset="0%" stop-color="#ffe135"/>
         <stop offset="100%" stop-color="#f59e0b"/>
       </linearGradient>
     </defs>
-    <path d="M12 10C12 7.79086 13.7909 6 16 6H35.5C45.165 6 52 11.7909 52 19.75C52 26.85 46.85 31.4 39.2 32.35C36.6 32.68 33.8 32.8 30.8 32.8H14C12.8954 32.8 12 31.9046 12 30.8V10Z" fill="url(#bhqr-r)"/>
-    <path d="M12 33.5C12 32.3954 12.8954 31.5 14 31.5H36.5C48.1 31.5 56 36.8 56 45.2C56 53.55 48.2 58 36.2 58H16C13.7909 58 12 56.2091 12 54V33.5Z" fill="url(#bhqr-g)"/>
-    <g transform="rotate(-38 33 32)">
-      <rect x="13" y="23" width="24" height="18" rx="9" stroke="${cutoutColor}" stroke-width="8.5"/>
-      <rect x="29" y="23" width="24" height="18" rx="9" stroke="${cutoutColor}" stroke-width="8.5"/>
-      <rect x="14.5" y="24.5" width="21" height="15" rx="7.5" stroke="#ffffff" stroke-width="4.2"/>
-      <rect x="30.5" y="24.5" width="21" height="15" rx="7.5" stroke="#ffffff" stroke-width="4.2"/>
-      <path d="M26 32H40" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/>
+    <rect x="6" y="6" width="52" height="52" rx="16" fill="url(#lkqr-r)"/>
+    <path d="M28 58H42C50.8366 58 58 50.8366 58 42V28L28 58Z" fill="url(#lkqr-g)" fill-opacity="0.92"/>
+    <g transform="rotate(-40 32 32)">
+      <rect x="13" y="23" width="23" height="18" rx="9" stroke="${cutoutColor}" stroke-width="7" stroke-opacity="0.35"/>
+      <rect x="28" y="23" width="23" height="18" rx="9" stroke="${cutoutColor}" stroke-width="7" stroke-opacity="0.35"/>
+      <rect x="14.5" y="24.5" width="20" height="15" rx="7.5" stroke="#ffffff" stroke-width="4.2"/>
+      <rect x="29.5" y="24.5" width="20" height="15" rx="7.5" stroke="#ffffff" stroke-width="4.2"/>
+      <path d="M25.5 32H38.5" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/>
     </g>
   </svg>`;
 }
@@ -160,7 +160,7 @@ function safeSlug(text: string): string {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
-      .slice(0, 40) || 'biohub'
+      .slice(0, 40) || 'lynk'
   );
 }
 
@@ -295,7 +295,7 @@ async function renderQrToCanvas(canvas: HTMLCanvasElement, opts: RenderOptions):
     const centerX = size / 2;
     const topOfFooter = pad + qrSize + Math.round(size * 0.025);
 
-    const titleText = displayName.trim() || 'BioHub';
+    const titleText = displayName.trim() || 'LynK';
     ctx.fillStyle = textPrimary;
     ctx.font = `700 ${Math.round(size * 0.044)}px "Bricolage Grotesque", system-ui, sans-serif`;
     ctx.textAlign = 'center';
@@ -365,7 +365,7 @@ async function buildQrSvg(opts: RenderOptions): Promise<string> {
         pad + qrSize + Math.round(size * 0.068)
       }" text-anchor="middle" font-family="Bricolage Grotesque, system-ui, sans-serif" font-weight="700" font-size="${Math.round(
         size * 0.044
-      )}" fill="${textPrimary}">${escapeXml(displayName.trim() || 'BioHub')}</text>
+      )}" fill="${textPrimary}">${escapeXml(displayName.trim() || 'LynK')}</text>
        <text x="${size / 2}" y="${
          pad + qrSize + Math.round(size * 0.112)
        }" text-anchor="middle" font-family="Instrument Sans, system-ui, sans-serif" font-weight="500" font-size="${Math.round(
@@ -397,7 +397,7 @@ export default function AdminQRCodeSection({
   whatsappUrl
 }: AdminQRCodeSectionProps) {
   const defaultBioUrl = useMemo(() => {
-    if (typeof window === 'undefined') return 'https://biohub.app';
+    if (typeof window === 'undefined') return 'https://lynk.bio';
     return `${window.location.origin}${window.location.pathname}`;
   }, []);
 
@@ -576,7 +576,7 @@ export default function AdminQRCodeSection({
     try {
       await navigator.clipboard.writeText(activeUrl);
       setCopiedLink(true);
-      showNotice('BioHub link copied.');
+      showNotice('LynK link copied.');
       window.setTimeout(() => setCopiedLink(false), 1800);
     } catch {
       setRenderError('Could not copy link. Select the URL field and copy manually.');
@@ -626,7 +626,7 @@ export default function AdminQRCodeSection({
             Share &amp; download QR code
           </h2>
           <p className="text-xs sm:text-sm text-[#9a9aa6]">
-            Generate print-ready PNG and SVG codes for your BioHub page and share them in one click.
+            Generate print-ready PNG and SVG codes for your LynK page and share them in one click.
           </p>
         </div>
         {feedback && (
@@ -750,7 +750,7 @@ export default function AdminQRCodeSection({
                       : 'text-[#8e8e9c] hover:text-white'
                   }`}
                 >
-                  BioHub link
+                  LynK link
                 </button>
                 {hasWhatsApp && (
                   <button
@@ -826,7 +826,7 @@ export default function AdminQRCodeSection({
               )}
               {target === 'biohub' && (
                 <p className="text-xs text-[#8a8a96]">
-                  Points directly to your live BioHub Link in Bio page.
+                  Points directly to your live LynK Link in Bio page.
                 </p>
               )}
             </div>
@@ -1018,12 +1018,12 @@ export default function AdminQRCodeSection({
               </div>
             </div>
 
-            {/* Center BioHub Icon Toggle */}
+            {/* Center LynK Icon Toggle */}
             <label className="flex items-center justify-between gap-4 pt-3 border-t border-white/[0.06] cursor-pointer">
               <div>
-                <div className="text-sm font-medium text-white">Include BioHub icon</div>
+                <div className="text-sm font-medium text-white">Include LynK icon</div>
                 <p className="text-xs text-[#8a8a96]">
-                  Places the default BioHub mark in the center with level H error correction.
+                  Places the default LynK mark in the center with level H error correction.
                 </p>
               </div>
               <input

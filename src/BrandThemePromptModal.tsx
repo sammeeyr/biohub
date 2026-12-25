@@ -88,7 +88,7 @@ export default function BrandThemePromptModal({
                 Use logo colors as your theme?
               </h2>
               <p className="text-xs sm:text-sm text-[#a1a1ad] leading-relaxed">
-                Applies to your Website and Offers pages only. Your BioHub Link in Bio page always keeps the default BioHub logo and theme.
+                Applies to your Website and Offers pages only. Your LynK Link in Bio page always keeps the default LynK logo and theme.
               </p>
             </div>
             <button
@@ -268,7 +268,7 @@ export default function BrandThemePromptModal({
                   Update Logo Only
                 </div>
                 <p className="text-[11px] text-[#a1a1ad] mt-1 leading-snug">
-                  Replaces the logo while maintaining the default BioHub theme.
+                  Replaces the logo while maintaining the default LynK theme.
                 </p>
               </div>
             </button>

@@ -37,7 +37,8 @@ export type AdminDefaultSection =
   | 'bio'
   | 'masterkit'
   | 'website'
-  | 'inbox';
+  | 'inbox'
+  | 'customers';
 
 export interface AdminPreferences {
   defaultSection: AdminDefaultSection;
@@ -60,7 +61,8 @@ export function loadAdminPreferences(): AdminPreferences {
       'bio',
       'masterkit',
       'website',
-      'inbox'
+      'inbox',
+      'customers'
     ];
     return {
       defaultSection:
@@ -481,6 +483,7 @@ export default function ProfileSettings({
               <option value="masterkit">Offers</option>
               <option value="website">Website</option>
               <option value="inbox">Inbox</option>
+              <option value="customers">Customers</option>
             </select>
           </div>
 
@@ -509,7 +512,7 @@ export default function ProfileSettings({
               {isInstalled
                 ? 'Installed as a standalone app on this device.'
                 : isInstallable || isIOS
-                ? 'Install BioHub to launch the admin panel straight from your home screen or dock.'
+                ? 'Install LynK to launch your workspace straight from your home screen or dock.'
                 : 'Add to home screen is available in Chrome, Edge, or Safari.'}
             </p>
           </div>
