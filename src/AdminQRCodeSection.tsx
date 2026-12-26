@@ -389,17 +389,20 @@ interface AdminQRCodeSectionProps {
   displayName: string;
   brandName: string;
   whatsappUrl?: string;
+  defaultUrl?: string;
 }
 
 export default function AdminQRCodeSection({
   displayName,
   brandName,
-  whatsappUrl
+  whatsappUrl,
+  defaultUrl
 }: AdminQRCodeSectionProps) {
   const defaultBioUrl = useMemo(() => {
+    if (defaultUrl && isValidUrl(defaultUrl)) return defaultUrl;
     if (typeof window === 'undefined') return 'https://lynk.bio';
     return `${window.location.origin}${window.location.pathname}`;
-  }, []);
+  }, [defaultUrl]);
 
   const hasWhatsApp = Boolean(whatsappUrl && isValidUrl(whatsappUrl));
 

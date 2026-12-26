@@ -5,7 +5,7 @@
 
 import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
-import { DEFAULT_SITE_CONFIG, SiteConfig } from './siteConfig';
+import { DEFAULT_BIO_BANNER, DEFAULT_SITE_CONFIG, SiteConfig, normalizeBioBanner } from './siteConfig';
 
 export const PUBLIC_HANDLE_DOMAIN = 'lynk.com';
 export const HANDLE_PATTERN = /^[a-z0-9][a-z0-9_-]{2,29}$/;
@@ -16,6 +16,8 @@ export const RESERVED_HANDLES = new Set<string>([
   'superadmin',
   'saas-admin',
   'dashboard',
+  'back-office',
+  'backoffice',
   'sales',
   'pricing',
   'why-lynk',
@@ -66,6 +68,9 @@ export interface UserPageRecord {
   ownerUid: string;
   handle: string;
   published: boolean;
+  storeEnabled?: boolean;
+  storeTitle?: string;
+  storeSubtitle?: string;
   bio: SiteConfig['bio'];
   updatedAt: Date | null;
 }
@@ -136,6 +141,7 @@ export function buildDefaultUserBio(displayName: string, handle: string): SiteCo
     roles: 'Creator · Founder',
     tagline: 'Welcome to my LynK page. Explore my links and connect below.',
     avatarUrl: '',
+    banner: { ...DEFAULT_BIO_BANNER },
     whatsappLabel: 'Chat on WhatsApp',
     whatsappUrl: '',
     socials: {
@@ -176,6 +182,7 @@ export function mergeUserBio(raw: Partial<SiteConfig['bio']> | undefined, fallba
     ...DEFAULT_SITE_CONFIG.bio,
     ...base,
     ...raw,
+    banner: normalizeBioBanner(raw.banner),
     socials: {
       ...base.socials,
       ...(raw.socials || {})
@@ -199,6 +206,7 @@ export function sanitizeBioForPage(bio: SiteConfig['bio']): SiteConfig['bio'] {
     roles: (bio.roles || '').trim().slice(0, 120),
     tagline: (bio.tagline || '').trim().slice(0, 220),
     avatarUrl: (bio.avatarUrl || '').trim().slice(0, 2000),
+    banner: normalizeBioBanner(bio.banner),
     whatsappLabel: (bio.whatsappLabel || 'Chat on WhatsApp').trim().slice(0, 60),
     whatsappUrl: (bio.whatsappUrl || '').trim().slice(0, 500),
     socials: {
@@ -267,6 +275,9 @@ export async function saveUserPageWithHandle(params: {
   nextHandle: string;
   previousHandle: string;
   published: boolean;
+  storeEnabled?: boolean;
+  storeTitle?: string;
+  storeSubtitle?: string;
   bio: SiteConfig['bio'];
 }): Promise<{ handle: string; bio: SiteConfig['bio'] }> {
   const check = validateHandle(params.nextHandle);
@@ -308,6 +319,9 @@ export async function saveUserPageWithHandle(params: {
     ownerUid: params.uid,
     handle: cleanHandle,
     published: Boolean(params.published),
+    storeEnabled: Boolean(params.storeEnabled),
+    storeTitle: (params.storeTitle || 'Shop').trim().slice(0, 100),
+    storeSubtitle: (params.storeSubtitle || '').trim().slice(0, 200),
     bio: cleanBio,
     updatedAt: serverTimestamp()
   });

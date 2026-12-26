@@ -65,6 +65,61 @@ export interface TestimonialItem {
   role: string;
 }
 
+export type BioBannerHeight = 'compact' | 'medium' | 'tall';
+
+export interface BioBannerConfig {
+  imageUrl: string;
+  opacity: number;
+  cropX: number;
+  cropY: number;
+  zoom: number;
+  height: BioBannerHeight;
+}
+
+export const DEFAULT_BIO_BANNER: BioBannerConfig = {
+  imageUrl: '',
+  opacity: 85,
+  cropX: 50,
+  cropY: 50,
+  zoom: 1,
+  height: 'medium'
+};
+
+export function isSafeBannerUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.length > 140000) return false;
+  if (trimmed.startsWith('/')) return true;
+  if (/^https?:\/\//i.test(trimmed)) return true;
+  if (
+    trimmed.startsWith('data:image/png;base64,') ||
+    trimmed.startsWith('data:image/jpeg;base64,') ||
+    trimmed.startsWith('data:image/webp;base64,') ||
+    trimmed.startsWith('data:image/gif;base64,')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function normalizeBioBanner(raw: Partial<BioBannerConfig> | undefined): BioBannerConfig {
+  const clamp = (n: unknown, min: number, max: number, fallback: number): number => {
+    const parsed = typeof n === 'number' && Number.isFinite(n) ? n : fallback;
+    return Math.max(min, Math.min(max, parsed));
+  };
+  const rawUrl = typeof raw?.imageUrl === 'string' ? raw.imageUrl.trim() : '';
+  const height: BioBannerHeight =
+    raw?.height === 'compact' || raw?.height === 'tall' ? raw.height : 'medium';
+  return {
+    imageUrl: isSafeBannerUrl(rawUrl) ? rawUrl : '',
+    opacity: Math.round(clamp(raw?.opacity, 0, 100, DEFAULT_BIO_BANNER.opacity)),
+    cropX: Math.round(clamp(raw?.cropX, 0, 100, DEFAULT_BIO_BANNER.cropX)),
+    cropY: Math.round(clamp(raw?.cropY, 0, 100, DEFAULT_BIO_BANNER.cropY)),
+    zoom: Number(clamp(raw?.zoom, 1, 2.5, DEFAULT_BIO_BANNER.zoom).toFixed(2)),
+    height
+  };
+}
+
 export interface SiteConfig {
   tabs: {
     bio: boolean;
@@ -77,6 +132,7 @@ export interface SiteConfig {
     roles: string;
     tagline: string;
     avatarUrl: string;
+    banner?: BioBannerConfig;
     whatsappLabel: string;
     whatsappUrl: string;
     socials: {
@@ -161,6 +217,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     roles: 'Creator · Builder · Founder',
     tagline: 'Building a better digital future with AI and secure systems.',
     avatarUrl: '/assets/aistudio/Snapchat-1677359365_50e8c967.jpg',
+    banner: { ...DEFAULT_BIO_BANNER },
     whatsappLabel: 'Chat on WhatsApp',
     whatsappUrl: 'https://wa.me/2348071472213',
     socials: {
@@ -450,9 +507,10 @@ export function mergeSiteConfig(raw: Partial<SiteConfig> | null | undefined): Si
 
   return {
     tabs: mergedTabs,
-    bio: {
+      bio: {
       ...DEFAULT_SITE_CONFIG.bio,
       ...(raw.bio || {}),
+      banner: normalizeBioBanner(raw.bio?.banner),
       socials: {
         ...DEFAULT_SITE_CONFIG.bio.socials,
         ...(raw.bio?.socials || {})

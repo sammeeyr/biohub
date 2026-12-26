@@ -1,0 +1,21 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="lk-fl-red" x1="10" y1="6" x2="54" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff2e2e"/>
+      <stop offset="100%" stop-color="#d90416"/>
+    </linearGradient>
+    <linearGradient id="lk-fl-dark" x1="12" y1="30" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#26262f"/>
+      <stop offset="100%" stop-color="#09090d"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#lk-fl-red)"/>
+  <path d="M28 60H44C52.8366 60 60 52.8366 60 44V28L28 60Z" fill="url(#lk-fl-dark)" fill-opacity="0.92"/>
+  <g transform="rotate(-40 32 32)">
+    <rect x="13" y="23" width="23" height="18" rx="9" stroke="#fffdf7" stroke-width="7" stroke-opacity="0.35"/>
+    <rect x="28" y="23" width="23" height="18" rx="9" stroke="#fffdf7" stroke-width="7" stroke-opacity="0.35"/>
+    <rect x="14.5" y="24.5" width="20" height="15" rx="7.5" stroke="#ffffff" stroke-width="3.8"/>
+    <rect x="29.5" y="24.5" width="20" height="15" rx="7.5" stroke="#ffffff" stroke-width="3.8"/>
+    <path d="M25 32H39" stroke="#ffffff" stroke-width="3.8" stroke-linecap="round"/>
+  </g>
+</svg>

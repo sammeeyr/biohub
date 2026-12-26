@@ -13,10 +13,7 @@ const app = initializeApp(firebaseConfig);
 export const db = initializeFirestore(
   app,
   {
-    experimentalForceLongPolling: true,
-    experimentalLongPollingOptions: {
-      timeoutSeconds: 30
-    },
+    experimentalAutoDetectLongPolling: true,
     ignoreUndefinedProperties: true
   },
   firebaseConfig.firestoreDatabaseId

@@ -172,7 +172,7 @@
       "type": "object",
       "properties": {
         "tabs": { "type": "object", "description": "Visibility toggles for Links, Masterkit, and Website tabs." },
-        "bio": { "type": "object", "description": "Editable LynK link-in-bio content, socials, links, featured card, and showcase." },
+        "bio": { "type": "object", "description": "Editable LynK link-in-bio content, optional paid top banner (imageUrl, opacity, cropX, cropY, zoom, height), socials, links, featured card, and showcase." },
         "masterkit": { "type": "object", "description": "Editable AI App Security Masterkit hero, offers, and FAQs." },
         "website": { "type": "object", "description": "Editable Website agency hero, services, portfolio projects, and testimonials." },
         "footer": { "type": "object", "description": "Editable global footer credits and tagline." },
@@ -341,7 +341,10 @@
           "pattern": "^[a-z0-9][a-z0-9_-]{2,29}$"
         },
         "published": { "type": "boolean" },
-        "bio": { "type": "object", "description": "Personalized bio profile, templateId, socials, links (up to 12), featured card, and showcase." },
+        "storeEnabled": { "type": "boolean", "description": "Whether the creator's personal Storefront tab is visible on /:username." },
+        "storeTitle": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "storeSubtitle": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "bio": { "type": "object", "description": "Personalized bio profile, templateId, optional paid top banner (imageUrl, opacity, cropX, cropY, zoom, height), socials, links (up to 12), featured card, and showcase." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerUid", "handle", "published", "bio", "updatedAt"]
@@ -355,6 +358,18 @@
     "/userPages/{userId}": {
       "schema": { "$ref": "#/entities/UserPage" },
       "description": "Per-user LynK page configuration; publicly readable when published, writable strictly by owning user or verified admin with matching handle reservation."
+    },
+    "/userPages/{userId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/StorefrontProduct" },
+      "description": "Per-user creator Storefront product catalog; publicly readable, full CRUD strictly by owning user or verified admin."
+    },
+    "/userPages/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Per-user customer orders; publicly creatable (locked to pending/new), readable/updatable/deletable strictly by owning user or verified admin."
+    },
+    "/userPages/{userId}/settings/{docId}": {
+      "schema": { "$ref": "#/entities/PaymentSettings" },
+      "description": "Per-user public checkout settings (`payments` doc, no secrets); publicly readable, writable strictly by owning user or verified admin."
     },
     "/storefrontProducts/{productId}": {
       "schema": { "$ref": "#/entities/StorefrontProduct" },

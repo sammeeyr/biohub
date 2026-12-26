@@ -28,16 +28,51 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidBioBanner(banner) {
+      return banner is map &&
+        banner.keys().hasOnly(['imageUrl', 'opacity', 'cropX', 'cropY', 'zoom', 'height']) &&
+        (!('imageUrl' in banner) || (
+          banner.imageUrl is string &&
+          banner.imageUrl.size() <= 140000 &&
+          (banner.imageUrl == '' || banner.imageUrl.matches('^(https?://|/|data:image/(png|jpeg|webp|gif);base64,).*'))
+        )) &&
+        (!('opacity' in banner) || (banner.opacity is number && banner.opacity >= 0 && banner.opacity <= 100)) &&
+        (!('cropX' in banner) || (banner.cropX is number && banner.cropX >= 0 && banner.cropX <= 100)) &&
+        (!('cropY' in banner) || (banner.cropY is number && banner.cropY >= 0 && banner.cropY <= 100)) &&
+        (!('zoom' in banner) || (banner.zoom is number && banner.zoom >= 1 && banner.zoom <= 2.5)) &&
+        (!('height' in banner) || banner.height in ['compact', 'medium', 'tall']);
+    }
+
+    function hasActiveBanner(bio) {
+      return ('banner' in bio) &&
+        bio.banner is map &&
+        ('imageUrl' in bio.banner) &&
+        bio.banner.imageUrl is string &&
+        bio.banner.imageUrl != '';
+    }
+
+    function isPaidPlan(userId) {
+      return isAdmin() || (
+        exists(/databases/$(database)/documents/users/$(userId)) &&
+        ('plan' in get(/databases/$(database)/documents/users/$(userId)).data) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.plan in ['pro', 'agency']
+      );
+    }
+
     function isValidUserPage(data, userId) {
       return data.keys().hasAll(['ownerUid', 'handle', 'published', 'bio', 'updatedAt']) &&
-        data.keys().hasOnly(['ownerUid', 'handle', 'published', 'bio', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerUid', 'handle', 'published', 'storeEnabled', 'storeTitle', 'storeSubtitle', 'bio', 'updatedAt']) &&
         data.ownerUid is string &&
         isValidId(data.ownerUid) &&
         data.ownerUid == userId &&
         isValidHandle(data.handle) &&
         data.published is bool &&
+        (!('storeEnabled' in data) || data.storeEnabled is bool) &&
+        (!('storeTitle' in data) || (data.storeTitle is string && data.storeTitle.size() <= 100)) &&
+        (!('storeSubtitle' in data) || (data.storeSubtitle is string && data.storeSubtitle.size() <= 200)) &&
         data.bio is map &&
         data.bio.size() <= 20 &&
+        (!('banner' in data.bio) || isValidBioBanner(data.bio.banner)) &&
         data.bio.links is list &&
         data.bio.links.size() <= 12 &&
         data.updatedAt is timestamp;
@@ -255,6 +290,7 @@ service cloud.firestore {
         isValidTabsMap(data.tabs) &&
         data.bio is map &&
         data.bio.size() <= 20 &&
+        (!('banner' in data.bio) || isValidBioBanner(data.bio.banner)) &&
         data.bio.links is list &&
         data.bio.links.size() <= 12 &&
         data.masterkit is map &&
@@ -338,18 +374,97 @@ service cloud.firestore {
       allow create: if isValidId(userId) &&
         (isOwner(userId) || isAdmin()) &&
         isValidUserPage(incoming(), userId) &&
+        (!hasActiveBanner(incoming().bio) || isPaidPlan(userId)) &&
         incoming().updatedAt == request.time &&
         getAfter(/databases/$(database)/documents/handles/$(incoming().handle)).data.ownerUid == userId;
 
       allow update: if isValidId(userId) &&
         (isOwner(userId) || isAdmin()) &&
         isValidUserPage(incoming(), userId) &&
+        (!hasActiveBanner(incoming().bio) || isPaidPlan(userId) || (
+          ('banner' in existing().bio) && incoming().bio.banner == existing().bio.banner
+        )) &&
         incoming().ownerUid == existing().ownerUid &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['handle', 'published', 'bio', 'updatedAt']) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['handle', 'published', 'storeEnabled', 'storeTitle', 'storeSubtitle', 'bio', 'updatedAt']) &&
         getAfter(/databases/$(database)/documents/handles/$(incoming().handle)).data.ownerUid == userId;
 
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      // Per-user Creator Storefront Catalog: public read, owner/admin CRUD
+      match /products/{productId} {
+        allow get: if isValidId(userId) && isValidId(productId);
+        allow list: if isValidId(userId);
+
+        allow create: if isValidId(userId) &&
+          isValidId(productId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidStorefrontProduct(incoming(), productId) &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/userPages/$(userId));
+
+        allow update: if isValidId(userId) &&
+          isValidId(productId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidStorefrontProduct(incoming(), productId) &&
+          incoming().id == existing().id &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'price', 'compareAtPrice', 'imageUrl', 'imageUrls', 'category', 'codAvailable', 'inStock', 'featured', 'active', 'updatedAt', 'updatedBy']);
+
+        allow delete: if isValidId(userId) && isValidId(productId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Per-user Orders (PII isolated strictly to owning creator & verified admins)
+      match /orders/{orderId} {
+        allow get, delete: if isValidId(userId) && isValidId(orderId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+        allow create: if isValidId(userId) &&
+          isValidId(orderId) &&
+          isValidOrder(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/userPages/$(userId)) && (
+            isOwner(userId) || isAdmin() || (
+              incoming().orderStatus == 'new' &&
+              incoming().paymentStatus in ['pending', 'awaiting_verification'] &&
+              !('adminNotes' in incoming())
+            )
+          );
+
+        allow update: if isValidId(userId) &&
+          isValidId(orderId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidOrder(incoming()) &&
+          incoming().orderRef == existing().orderRef &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'customerEmail', 'customerPhone', 'shippingAddress', 'itemTitle', 'quantity', 'unitPrice', 'deliveryFee', 'totalAmount', 'currency', 'checkoutType', 'paymentMethod', 'paymentReference', 'paymentStatus', 'orderStatus', 'notes', 'adminNotes', 'updatedAt']);
+      }
+
+      // Per-user Public Payment Settings (`payments` doc, no secrets)
+      match /settings/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'payments';
+        allow list: if false;
+
+        allow create: if isValidId(userId) &&
+          isValidId(docId) &&
+          docId == 'payments' &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidPaymentSettings(incoming()) &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/userPages/$(userId));
+
+        allow update: if isValidId(userId) &&
+          isValidId(docId) &&
+          docId == 'payments' &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidPaymentSettings(incoming()) &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['currency', 'codFee', 'methods', 'updatedAt', 'updatedBy']);
+
+        allow delete: if false;
+      }
     }
 
     // Storefront Products: public catalog read, full CRUD strictly for verified admins
@@ -391,6 +506,7 @@ service cloud.firestore {
       allow update: if isValidId(orderId) &&
         isAdmin() &&
         isValidOrder(incoming()) &&
+        incoming().orderRef == existing().orderRef &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'customerEmail', 'customerPhone', 'shippingAddress', 'itemTitle', 'quantity', 'unitPrice', 'deliveryFee', 'totalAmount', 'currency', 'checkoutType', 'paymentMethod', 'paymentReference', 'paymentStatus', 'orderStatus', 'notes', 'adminNotes', 'updatedAt']);
@@ -510,7 +626,7 @@ service cloud.firestore {
 
     // Read-only admin allowlist (never writable from clients)
     match /admins/{adminId} {
-      allow get: if isValidId(adminId) && isSignedIn() && request.auth.uid == adminId;
+      allow get: if isValidId(adminId) && isVerified() && request.auth.uid == adminId;
       allow list, create, update, delete: if false;
     }
 

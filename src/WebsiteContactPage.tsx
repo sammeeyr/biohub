@@ -198,6 +198,16 @@ export default function WebsiteContactPage({
         sourceBlockId: 'website-contact-page',
         createdAt: serverTimestamp()
       });
+      void fetch('/api/notifications/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'lead',
+          name: cleanName,
+          email: cleanEmail,
+          message: composedMessage
+        })
+      }).catch(() => {});
       setSubmitted(true);
       setName('');
       setEmail('');

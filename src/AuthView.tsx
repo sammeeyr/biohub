@@ -95,6 +95,7 @@ function getFriendlyAuthError(error: unknown): string {
     typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code: unknown }).code)
       : '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
   switch (code) {
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
@@ -104,20 +105,43 @@ function getFriendlyAuthError(error: unknown): string {
       return 'Please enter a valid email address.';
     case 'auth/email-already-in-use':
       return 'An account with this email already exists. Try signing in instead.';
+    case 'auth/account-exists-with-different-credential':
+      return 'An account already exists with this email using a different sign-in method (such as Email/Password). Sign in with that method instead.';
     case 'auth/weak-password':
       return 'Use a stronger password (at least 8 characters).';
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment and try again.';
     case 'auth/popup-closed-by-user':
       return 'Sign-in popup was closed before completing.';
+    case 'auth/cancelled-popup-request':
+      return 'Another sign-in popup was opened. Close extra windows and try again.';
     case 'auth/popup-blocked':
       return 'Browser blocked the sign-in popup. Allow popups for this site and try again.';
+    case 'auth/unauthorized-domain':
+      return `Domain "${host}" is not authorized for sign-in yet. Add it in Firebase Console → Authentication → Settings → Authorized domains. (${code})`;
+    case 'auth/user-disabled':
+      return 'This account has been disabled. Contact support if you believe this is a mistake.';
     case 'auth/operation-not-allowed':
-      return 'Email/password sign-in is not enabled yet in the Firebase Console (Authentication → Sign-in method → Email/Password). Use Continue with Google below for instant access.';
+      return 'This sign-in method is not enabled yet in Firebase Console (Authentication → Sign-in method).';
     case 'auth/network-request-failed':
       return 'Network issue while contacting authentication. Check your connection and retry.';
-    default:
-      return 'Could not complete that request. Please try again.';
+    case 'auth/invalid-api-key':
+    case 'auth/app-not-authorized':
+      return `Firebase authentication rejected this app configuration (${code}). Check API key restrictions and authorized domains in Google Cloud / Firebase Console.`;
+    case 'auth/web-storage-unsupported':
+      return 'Your browser blocked site storage required for sign-in. Disable strict privacy blocking or try another browser.';
+    case 'auth/internal-error':
+      return `Authentication service returned an internal error (${code}). Check OAuth consent screen status (Testing vs In production) and authorized origins in Google Cloud Console.`;
+    default: {
+      if (code) {
+        return `Sign-in could not be completed (${code}). Please try again.`;
+      }
+      const rawMsg = error instanceof Error ? error.message.trim() : '';
+      if (rawMsg && !rawMsg.startsWith('{') && rawMsg.length < 180) {
+        return `Could not complete that request: ${rawMsg}`;
+      }
+      return 'Could not complete that request. Please check your browser console for details and try again.';
+    }
   }
 }
 
@@ -227,16 +251,29 @@ export default function AuthView({
     setErrorMsg(null);
     setInfoMsg(null);
     setSubmitting(true);
+    let signedInUser: User | null = null;
     try {
       const cred = await signInWithPopup(auth, googleProvider);
-      if (cred.user.emailVerified) {
-        await ensureUserProfileDoc(cred.user);
-      }
+      signedInUser = cred.user;
     } catch (err) {
+      console.error('Google Sign-In failed:', err);
       setErrorMsg(getFriendlyAuthError(err));
-    } finally {
       setSubmitting(false);
+      return;
     }
+
+    // Separate post-auth Firestore profile sync so database errors never masquerade as sign-in failures
+    if (signedInUser.emailVerified) {
+      try {
+        await ensureUserProfileDoc(signedInUser);
+      } catch (profileErr) {
+        console.error('Signed in, but profile sync failed:', profileErr);
+        setInfoMsg(
+          'Signed in with Google! Your profile record is still syncing — refresh or check your connection if changes do not appear yet.'
+        );
+      }
+    }
+    setSubmitting(false);
   };
 
   const handleEmailAuth = async (e: React.FormEvent) => {
@@ -289,10 +326,16 @@ export default function AuthView({
       } else {
         const cred = await signInWithEmailAndPassword(auth, trimmedEmail, password);
         if (cred.user.emailVerified) {
-          await ensureUserProfileDoc(cred.user);
+          try {
+            await ensureUserProfileDoc(cred.user);
+          } catch (profileErr) {
+            console.error('Signed in, but profile sync failed:', profileErr);
+            setInfoMsg('Signed in! Your profile record is still syncing.');
+          }
         }
       }
     } catch (err) {
+      console.error('Email auth failed:', err);
       setErrorMsg(getFriendlyAuthError(err));
     } finally {
       setSubmitting(false);
@@ -609,8 +652,8 @@ export default function AuthView({
                     onClick={onOpenMyPage}
                     className="w-full py-2.5 rounded-full bg-[#ff1717] hover:bg-[#e01212] text-xs font-bold text-white transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <UserIcon className="w-3.5 h-3.5" />
-                    <span>My LynK Page &amp; Handle</span>
+                    <LayoutDashboard className="w-3.5 h-3.5" />
+                    <span>Open Account Back Office</span>
                   </button>
                 )}
                 {isAdmin && onOpenAdmin && (
@@ -620,7 +663,7 @@ export default function AuthView({
                     className="w-full py-2.5 rounded-full bg-[#ff1717]/15 border border-[#ff1717]/55 text-xs font-bold text-white hover:bg-[#ff1717] transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <LayoutDashboard className="w-3.5 h-3.5" />
-                    <span>Open Admin Panel</span>
+                    <span>Global Site Admin Panel</span>
                   </button>
                 )}
                 {isAdmin && onOpenSuperAdmin && (

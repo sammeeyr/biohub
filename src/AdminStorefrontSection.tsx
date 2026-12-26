@@ -52,6 +52,8 @@ interface AdminStorefrontSectionProps {
   onChangeWebsite: (next: SiteConfig['website']) => void;
   actorUid: string;
   actorEmail: string;
+  /** When set, scopes CRUD to `userPages/{ownerUid}/products` instead of global `storefrontProducts`. */
+  ownerUid?: string;
 }
 
 interface ProductFormState {
@@ -91,8 +93,25 @@ export default function AdminStorefrontSection({
   websiteConfig,
   onChangeWebsite,
   actorUid,
-  actorEmail
+  actorEmail,
+  ownerUid
 }: AdminStorefrontSectionProps) {
+  const isCreatorScoped = Boolean(ownerUid);
+  const productsPath = ownerUid ? `userPages/${ownerUid}/products` : 'storefrontProducts';
+  const productsColRef = useMemo(
+    () =>
+      ownerUid
+        ? collection(db, 'userPages', ownerUid, 'products')
+        : collection(db, 'storefrontProducts'),
+    [ownerUid]
+  );
+  const settingsDocRef = useMemo(
+    () =>
+      ownerUid
+        ? doc(db, 'userPages', ownerUid, 'settings', 'payments')
+        : doc(db, 'paymentSettings', 'live'),
+    [ownerUid]
+  );
   const [products, setProducts] = useState<StorefrontProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [currency, setCurrency] = useState<PaymentSettings['currency']>(
@@ -124,7 +143,7 @@ export default function AdminStorefrontSection({
 
   useEffect(() => {
     const unsub = onSnapshot(
-      collection(db, 'storefrontProducts'),
+      productsColRef,
       snap => {
         const list = snap.docs.map(d =>
           normalizeStorefrontProduct(d.id, d.data() as Record<string, unknown>)
@@ -140,7 +159,7 @@ export default function AdminStorefrontSection({
       err => {
         setLoading(false);
         try {
-          handleFirestoreError(err, OperationType.LIST, 'storefrontProducts');
+          handleFirestoreError(err, OperationType.LIST, productsPath);
         } catch {
           // Handled safely
         }
@@ -148,7 +167,7 @@ export default function AdminStorefrontSection({
     );
 
     let active = true;
-    getDoc(doc(db, 'paymentSettings', 'live'))
+    getDoc(settingsDocRef)
       .then(snap => {
         if (!active || !snap.exists()) return;
         const merged = mergePaymentSettings(snap.data() as Partial<PaymentSettings>);
@@ -163,7 +182,7 @@ export default function AdminStorefrontSection({
       active = false;
       unsub();
     };
-  }, []);
+  }, [productsColRef, settingsDocRef, productsPath]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -374,23 +393,25 @@ export default function AdminStorefrontSection({
 
     setSaving(true);
     try {
-      await setDoc(doc(db, 'storefrontProducts', id), payload);
-      await recordAuditLog({
-        actorUid,
-        actorEmail,
-        action: form.id ? 'product.updated' : 'product.created',
-        targetType: 'product',
-        targetId: id,
-        summary: `${form.id ? 'Updated' : 'Added'} storefront product "${title}"${
-          payload.codAvailable ? ' (COD enabled)' : ' (Prepaid only)'
-        }.`
-      });
+      await setDoc(doc(productsColRef, id), payload);
+      if (!isCreatorScoped) {
+        await recordAuditLog({
+          actorUid,
+          actorEmail,
+          action: form.id ? 'product.updated' : 'product.created',
+          targetType: 'product',
+          targetId: id,
+          summary: `${form.id ? 'Updated' : 'Added'} storefront product "${title}"${
+            payload.codAvailable ? ' (COD enabled)' : ' (Prepaid only)'
+          }.`
+        });
+      }
       setFormOpen(false);
       showToast(form.id ? 'Product updated.' : 'Product added to storefront.');
     } catch (err) {
       setFormError('Could not save this product. Please try again.');
       try {
-        handleFirestoreError(err, OperationType.WRITE, `storefrontProducts/${id}`);
+        handleFirestoreError(err, OperationType.WRITE, `${productsPath}/${id}`);
       } catch {
         // Logged
       }
@@ -409,7 +430,7 @@ export default function AdminStorefrontSection({
       MAX_PRODUCT_IMAGES
     );
     try {
-      await setDoc(doc(db, 'storefrontProducts', product.id), {
+      await setDoc(doc(productsColRef, product.id), {
         id: product.id,
         title: product.title,
         description: product.description,
@@ -441,7 +462,7 @@ export default function AdminStorefrontSection({
     } catch (err) {
       showToast('Could not update product.');
       try {
-        handleFirestoreError(err, OperationType.UPDATE, `storefrontProducts/${product.id}`);
+        handleFirestoreError(err, OperationType.UPDATE, `${productsPath}/${product.id}`);
       } catch {
         // Logged
       }
@@ -452,21 +473,23 @@ export default function AdminStorefrontSection({
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await deleteDoc(doc(db, 'storefrontProducts', deleteTarget.id));
-      await recordAuditLog({
-        actorUid,
-        actorEmail,
-        action: 'product.deleted',
-        targetType: 'product',
-        targetId: deleteTarget.id,
-        summary: `Deleted storefront product "${deleteTarget.title}".`
-      });
+      await deleteDoc(doc(productsColRef, deleteTarget.id));
+      if (!isCreatorScoped) {
+        await recordAuditLog({
+          actorUid,
+          actorEmail,
+          action: 'product.deleted',
+          targetType: 'product',
+          targetId: deleteTarget.id,
+          summary: `Deleted storefront product "${deleteTarget.title}".`
+        });
+      }
       showToast('Product removed.');
       setDeleteTarget(null);
     } catch (err) {
       showToast('Could not delete product.');
       try {
-        handleFirestoreError(err, OperationType.DELETE, `storefrontProducts/${deleteTarget.id}`);
+        handleFirestoreError(err, OperationType.DELETE, `${productsPath}/${deleteTarget.id}`);
       } catch {
         // Logged
       }
@@ -479,8 +502,8 @@ export default function AdminStorefrontSection({
 
   return (
     <div className="space-y-5">
-      {/* Tab Display Mode Switcher */}
-      <div className={cardCls}>
+      {/* Tab Display Mode Switcher (global admin only) */}
+      {!isCreatorScoped && <div className={cardCls}>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h2 className="font-['Space_Grotesk'] text-base font-bold text-white">
@@ -544,7 +567,7 @@ export default function AdminStorefrontSection({
             />
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* Product Catalog Management */}
       <div className={cardCls}>

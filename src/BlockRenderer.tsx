@@ -222,6 +222,16 @@ function LeadFormBlock({
         sourceBlockId: blockId.slice(0, 80),
         createdAt: serverTimestamp()
       });
+      void fetch('/api/notifications/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'lead',
+          name: cleanName,
+          email: cleanEmail,
+          message: cleanMsg
+        })
+      }).catch(() => {});
       setDone(true);
       setName('');
       setEmail('');

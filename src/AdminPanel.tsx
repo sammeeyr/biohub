@@ -66,6 +66,7 @@ import AdminCustomersSection from './AdminCustomersSection';
 import BlocksBuilder from './BlocksBuilder';
 import SubmissionsInbox from './SubmissionsInbox';
 import BioTemplateGallery from './BioTemplateGallery';
+import BioBannerControls from './BioBannerControls';
 import {
   BioTemplateId,
   BioTemplateSpec,
@@ -1198,6 +1199,17 @@ export default function AdminPanel({
                 ))}
               </div>
             </div>
+
+            <BioBannerControls
+              banner={draft.bio.banner}
+              isPaidUser={isPaidUser}
+              isAdmin={isAdmin}
+              storagePrefix="site-media"
+              onChange={next =>
+                mutate(prev => ({ ...prev, bio: { ...prev.bio, banner: next } }))
+              }
+              onRequestUpgrade={() => selectSection('masterkit')}
+            />
 
             {/* Links List */}
             <div className={cardCls}>

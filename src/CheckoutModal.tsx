@@ -41,13 +41,16 @@ interface CheckoutModalProps {
   open: boolean;
   item: CheckoutItemPayload | null;
   onClose: () => void;
+  /** When set, loads settings and writes orders under `userPages/{ownerUid}`. */
+  ownerUid?: string;
 }
 
 const inputCls =
   'w-full px-3 py-2 rounded-lg bg-[#07070b] border border-white/[0.12] focus:border-[#ff1717] focus:outline-none text-xs sm:text-sm text-white placeholder:text-[#5f5f6d]';
 
-export default function CheckoutModal({ open, item, onClose }: CheckoutModalProps) {
+export default function CheckoutModal({ open, item, onClose, ownerUid }: CheckoutModalProps) {
   const [settings, setSettings] = useState<PaymentSettings>(DEFAULT_PAYMENT_SETTINGS);
+  const [liveCaps, setLiveCaps] = useState<Record<string, boolean>>({});
   const [checkoutType, setCheckoutType] = useState<CheckoutType>('direct');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodKey>('paystack');
 
@@ -60,10 +63,13 @@ export default function CheckoutModal({ open, item, onClose }: CheckoutModalProp
   const [notes, setNotes] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [verifyMessage, setVerifyMessage] = useState<{ paid: boolean; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedDetails, setCopiedDetails] = useState(false);
   const [placedOrder, setPlacedOrder] = useState<{
     orderRef: string;
+    reference: string;
     total: number;
     method: PaymentMethodKey;
     checkoutUrl: string;
@@ -72,12 +78,18 @@ export default function CheckoutModal({ open, item, onClose }: CheckoutModalProp
   useEffect(() => {
     if (!open) return;
     setPlacedOrder(null);
+    setVerifyMessage(null);
     setError(null);
     setQuantity(1);
     setPaymentReference('');
     setNotes('');
     let active = true;
-    getDoc(doc(db, 'paymentSettings', 'live'))
+
+    const settingsRef = ownerUid
+      ? doc(db, 'userPages', ownerUid, 'settings', 'payments')
+      : doc(db, 'paymentSettings', 'live');
+
+    getDoc(settingsRef)
       .then(snap => {
         if (!active) return;
         const merged = snap.exists()
@@ -99,10 +111,22 @@ export default function CheckoutModal({ open, item, onClose }: CheckoutModalProp
       .catch(() => {
         if (active) setSettings(DEFAULT_PAYMENT_SETTINGS);
       });
+
+    fetch('/api/payments/capabilities')
+      .then(r => (r.ok ? r.json() : {}))
+      .then(caps => {
+        if (active && caps && typeof caps === 'object') {
+          setLiveCaps(caps as Record<string, boolean>);
+        }
+      })
+      .catch(() => {
+        // Offline or static preview
+      });
+
     return () => {
       active = false;
     };
-  }, [open, item?.codAvailable]);
+  }, [open, item?.codAvailable, ownerUid]);
 
   const directMethods = useMemo(
     () => PAYMENT_METHOD_META.filter(m => m.key !== 'cod' && settings.methods[m.key].enabled),
@@ -169,9 +193,14 @@ export default function CheckoutModal({ open, item, onClose }: CheckoutModalProp
     const paymentStatus =
       isTransferRail && cleanRef ? 'awaiting_verification' : 'pending';
 
+    const ordersPath = ownerUid ? `userPages/${ownerUid}/orders` : 'orders';
+    const ordersColRef = ownerUid
+      ? collection(db, 'userPages', ownerUid, 'orders')
+      : collection(db, 'orders');
+
     setSubmitting(true);
     try {
-      await addDoc(collection(db, 'orders'), {
+      await addDoc(ordersColRef, {
         orderRef,
         customerName: cleanName,
         customerEmail: cleanEmail,
@@ -194,14 +223,67 @@ export default function CheckoutModal({ open, item, onClose }: CheckoutModalProp
       });
 
       const configuredUrl = activeConfig.checkoutUrl.trim();
-      const targetUrl = isSafeHttpUrl(configuredUrl)
+      let targetUrl = isSafeHttpUrl(configuredUrl)
         ? configuredUrl
         : checkoutType === 'direct' && item.fallbackUrl && isSafeHttpUrl(item.fallbackUrl)
         ? item.fallbackUrl
         : '';
+      let gatewayRef = cleanRef || orderRef;
+
+      const isGateway =
+        paymentMethod === 'paystack' ||
+        paymentMethod === 'flutterwave' ||
+        paymentMethod === 'stripe' ||
+        paymentMethod === 'paypal';
+
+      if (isGateway && liveCaps[paymentMethod]) {
+        try {
+          const payRes = await fetch('/api/payments/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              provider: paymentMethod,
+              orderRef,
+              ...(ownerUid ? { ownerUid } : {}),
+              customerName: cleanName,
+              customerEmail: cleanEmail,
+              itemTitle: item.title.trim().slice(0, 120),
+              amount: totalAmount,
+              currency: settings.currency
+            })
+          });
+          if (payRes.ok) {
+            const data = (await payRes.json()) as { checkoutUrl?: string; reference?: string };
+            if (data.checkoutUrl && isSafeHttpUrl(data.checkoutUrl)) {
+              targetUrl = data.checkoutUrl;
+            }
+            if (data.reference) {
+              gatewayRef = data.reference;
+            }
+          }
+        } catch {
+          // Gracefully fall back to configured URL / manual reference flow
+        }
+      }
+
+      // Fire-and-forget email receipt (server sends if RESEND_API_KEY is configured)
+      void fetch('/api/notifications/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'order',
+          orderRef,
+          customerName: cleanName,
+          customerEmail: cleanEmail,
+          itemTitle: item.title.trim().slice(0, 120),
+          totalFormatted: formatMoney(totalAmount, settings.currency),
+          paymentMethodLabel: settings.methods[paymentMethod].label
+        })
+      }).catch(() => {});
 
       setPlacedOrder({
         orderRef,
+        reference: gatewayRef,
         total: totalAmount,
         method: paymentMethod,
         checkoutUrl: targetUrl
@@ -209,12 +291,46 @@ export default function CheckoutModal({ open, item, onClose }: CheckoutModalProp
     } catch (err) {
       setError('Could not place your order right now. Please check your details and try again.');
       try {
-        handleFirestoreError(err, OperationType.CREATE, 'orders');
+        handleFirestoreError(err, OperationType.CREATE, ordersPath);
       } catch {
         // Logged
       }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleVerifyPayment = async () => {
+    if (!placedOrder) return;
+    setVerifying(true);
+    setVerifyMessage(null);
+    try {
+      const qs = new URLSearchParams({
+        provider: placedOrder.method,
+        reference: placedOrder.reference,
+        orderRef: placedOrder.orderRef,
+        ...(ownerUid ? { ownerUid } : {})
+      });
+      const res = await fetch(`/api/payments/verify?${qs.toString()}`);
+      const data = (await res.json()) as { verified?: boolean; status?: string };
+      if (data.verified) {
+        setVerifyMessage({
+          paid: true,
+          text: 'Payment confirmed automatically by the gateway.'
+        });
+      } else {
+        setVerifyMessage({
+          paid: false,
+          text: `Payment status: ${data.status || 'pending'}. Complete payment and check again.`
+        });
+      }
+    } catch {
+      setVerifyMessage({
+        paid: false,
+        text: 'Could not reach payment verification right now.'
+      });
+    } finally {
+      setVerifying(false);
     }
   };
 
@@ -280,6 +396,33 @@ export default function CheckoutModal({ open, item, onClose }: CheckoutModalProp
                   <p className="text-xs text-[#e4e4ec] whitespace-pre-line leading-relaxed">
                     {activeConfig.accountDetails}
                   </p>
+                </div>
+              )}
+
+              {(placedOrder.method === 'paystack' ||
+                placedOrder.method === 'flutterwave' ||
+                placedOrder.method === 'stripe' ||
+                placedOrder.method === 'paypal') && (
+                <div className="space-y-2">
+                  {verifyMessage && (
+                    <p
+                      className={`text-xs rounded-lg border px-3 py-2 ${
+                        verifyMessage.paid
+                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                          : 'bg-amber-500/10 border-amber-500/35 text-amber-200'
+                      }`}
+                    >
+                      {verifyMessage.text}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    disabled={verifying}
+                    onClick={() => void handleVerifyPayment()}
+                    className="w-full py-2 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                  >
+                    {verifying ? 'Checking payment status…' : 'Verify payment status'}
+                  </button>
                 </div>
               )}
 

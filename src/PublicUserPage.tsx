@@ -4,11 +4,13 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, ExternalLink, Link2, Lock, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ExternalLink, Link2, Lock, ShoppingBag, Sparkles } from 'lucide-react';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from './firebase';
-import { BioLinkItem, SiteConfig } from './siteConfig';
+import { BioLinkItem, DEFAULT_SITE_CONFIG, SiteConfig } from './siteConfig';
 import BioCardRenderer from './BioCardRenderer';
+import StorefrontView from './StorefrontView';
+import CheckoutModal, { CheckoutItemPayload } from './CheckoutModal';
 import { BioHubWordmark } from './BioHubLogo';
 import {
   PUBLIC_HANDLE_DOMAIN,
@@ -51,6 +53,8 @@ export default function PublicUserPage({
   const cleanHandle = normalizeHandle(handle);
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [copiedLink, setCopiedLink] = useState(false);
+  const [activeTab, setActiveTab] = useState<'links' | 'shop'>('links');
+  const [checkoutItem, setCheckoutItem] = useState<CheckoutItemPayload | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -89,6 +93,9 @@ export default function PublicUserPage({
               ownerUid,
               handle: typeof data.handle === 'string' ? data.handle : cleanHandle,
               published,
+              storeEnabled: Boolean(data.storeEnabled),
+              storeTitle: typeof data.storeTitle === 'string' ? data.storeTitle : 'Shop',
+              storeSubtitle: typeof data.storeSubtitle === 'string' ? data.storeSubtitle : '',
               bio: mergeUserBio(data.bio as Partial<SiteConfig['bio']>, cleanHandle),
               updatedAt: ts && typeof ts.toDate === 'function' ? ts.toDate() : null
             }
@@ -251,21 +258,63 @@ export default function PublicUserPage({
               </div>
             )}
 
-            <BioCardRenderer
-              bio={state.page.bio}
-              isSignedIn={Boolean(currentUserUid)}
-              copiedLink={copiedLink}
-              roleParts={(state.page.bio.roles || '')
-                .split(/[·•|]/)
-                .map(s => s.trim())
-                .filter(Boolean)}
-              socialIcons={socialIcons}
-              onOpenAccount={onOpenAccount}
-              onShare={() => void handleShare()}
-              onLinkClick={handleLinkClick}
-              onOpenFeatured={() => {}}
-              getLinkIcon={() => <Link2 className="w-[17px] h-[17px] text-white" />}
-            />
+            {state.page.storeEnabled && (
+              <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white/[0.06] border border-white/[0.12] backdrop-blur-md">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('links')}
+                  className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                    activeTab === 'links' ? 'bg-white text-[#0a0a0f]' : 'text-[#b8b8c4] hover:text-white'
+                  }`}
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>Links</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('shop')}
+                  className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                    activeTab === 'shop' ? 'bg-white text-[#0a0a0f]' : 'text-[#b8b8c4] hover:text-white'
+                  }`}
+                >
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <span>Shop</span>
+                </button>
+              </div>
+            )}
+
+            {state.page.storeEnabled && activeTab === 'shop' ? (
+              <StorefrontView
+                ownerUid={state.page.ownerUid}
+                embedded
+                config={{
+                  ...DEFAULT_SITE_CONFIG.website,
+                  mode: 'storefront',
+                  storefrontTitle:
+                    state.page.storeTitle?.trim() || `${state.page.bio.displayName}'s Shop`,
+                  storefrontSubtitle: state.page.storeSubtitle || ''
+                }}
+                enabledTabs={['website']}
+                onSelectTab={() => {}}
+                onSelectProduct={item => setCheckoutItem(item)}
+              />
+            ) : (
+              <BioCardRenderer
+                bio={state.page.bio}
+                isSignedIn={Boolean(currentUserUid)}
+                copiedLink={copiedLink}
+                roleParts={(state.page.bio.roles || '')
+                  .split(/[·•|]/)
+                  .map(s => s.trim())
+                  .filter(Boolean)}
+                socialIcons={socialIcons}
+                onOpenAccount={onOpenAccount}
+                onShare={() => void handleShare()}
+                onLinkClick={handleLinkClick}
+                onOpenFeatured={() => {}}
+                getLinkIcon={() => <Link2 className="w-[17px] h-[17px] text-white" />}
+              />
+            )}
 
             <button
               type="button"
@@ -278,6 +327,15 @@ export default function PublicUserPage({
           </div>
         )}
       </main>
+
+      {state.status === 'found' && (
+        <CheckoutModal
+          open={Boolean(checkoutItem)}
+          item={checkoutItem}
+          ownerUid={state.page.ownerUid}
+          onClose={() => setCheckoutItem(null)}
+        />
+      )}
     </div>
   );
 }

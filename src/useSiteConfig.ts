@@ -17,7 +17,8 @@ import {
   ADMIN_EMAIL,
   DEFAULT_SITE_CONFIG,
   SiteConfig,
-  mergeSiteConfig
+  mergeSiteConfig,
+  normalizeBioBanner
 } from './siteConfig';
 import { MAX_CONTENT_BLOCKS, normalizeBlocks } from './blocks';
 import { mergeBranding } from './brandTheme';
@@ -49,6 +50,7 @@ function sanitizeForWrite(next: SiteConfig): SiteConfig {
       roles: next.bio.roles.trim(),
       tagline: next.bio.tagline.trim(),
       avatarUrl: next.bio.avatarUrl.trim(),
+      banner: normalizeBioBanner(next.bio.banner),
       whatsappLabel: next.bio.whatsappLabel.trim(),
       whatsappUrl: next.bio.whatsappUrl.trim(),
       socials: {

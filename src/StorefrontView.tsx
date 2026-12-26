@@ -32,6 +32,10 @@ interface StorefrontViewProps {
   onSelectTab: (tab: TabKey) => void;
   onSelectProduct: (item: CheckoutItemPayload) => void;
   extraBlocks?: React.ReactNode;
+  /** When set, renders this creator's storefront from `userPages/{ownerUid}/products`. */
+  ownerUid?: string;
+  /** When true, omits the top navigation header (used inside `PublicUserPage`). */
+  embedded?: boolean;
 }
 
 export default function StorefrontView({
@@ -40,7 +44,9 @@ export default function StorefrontView({
   enabledTabs,
   onSelectTab,
   onSelectProduct,
-  extraBlocks
+  extraBlocks,
+  ownerUid,
+  embedded = false
 }: StorefrontViewProps) {
   const [products, setProducts] = useState<StorefrontProduct[]>([]);
   const [loading, setLoading] = useState(true);
@@ -50,8 +56,15 @@ export default function StorefrontView({
   const [selectedImages, setSelectedImages] = useState<Record<string, number>>({});
 
   useEffect(() => {
+    const colRef = ownerUid
+      ? collection(db, 'userPages', ownerUid, 'products')
+      : collection(db, 'storefrontProducts');
+    const settingsRef = ownerUid
+      ? doc(db, 'userPages', ownerUid, 'settings', 'payments')
+      : doc(db, 'paymentSettings', 'live');
+
     const unsub = onSnapshot(
-      collection(db, 'storefrontProducts'),
+      colRef,
       snap => {
         const list = snap.docs
           .map(d => normalizeStorefrontProduct(d.id, d.data() as Record<string, unknown>))
@@ -72,7 +85,7 @@ export default function StorefrontView({
     );
 
     let active = true;
-    getDoc(doc(db, 'paymentSettings', 'live'))
+    getDoc(settingsRef)
       .then(snap => {
         if (!active || !snap.exists()) return;
         setPaymentSettings(mergePaymentSettings(snap.data() as Partial<PaymentSettings>));
@@ -85,7 +98,7 @@ export default function StorefrontView({
       active = false;
       unsub();
     };
-  }, []);
+  }, [ownerUid]);
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -122,9 +135,15 @@ export default function StorefrontView({
     'Direct checkout worldwide or pay on delivery where available.';
 
   return (
-    <div className="min-h-screen bg-[#fffdf7] text-[#111114] font-['Instrument_Sans','Inter',system-ui,sans-serif]">
+    <div
+      className={`${
+        embedded
+          ? 'w-full max-w-[1100px] rounded-3xl overflow-hidden border border-black/10 shadow-2xl'
+          : 'min-h-screen'
+      } bg-[#fffdf7] text-[#111114] font-['Instrument_Sans','Inter',system-ui,sans-serif]`}
+    >
       {/* Minimal Sticky Editorial Header */}
-      <header className="sticky top-0 z-40 bg-[#fffdf7]/90 backdrop-blur-md border-b border-[#e8e4dc]">
+      {!embedded && <header className="sticky top-0 z-40 bg-[#fffdf7]/90 backdrop-blur-md border-b border-[#e8e4dc]">
         <div className="max-w-[1200px] mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
           <button
             type="button"
@@ -158,7 +177,7 @@ export default function StorefrontView({
             </nav>
           )}
         </div>
-      </header>
+      </header>}
 
       {/* Clean Storefront Intro */}
       <section className="max-w-[1200px] mx-auto px-5 sm:px-8 pt-12 pb-8 sm:pt-16 sm:pb-10">

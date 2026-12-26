@@ -225,12 +225,19 @@ export default function App() {
         setAdminOpen(false);
         setSalesOpen(false);
         setSuperAdminOpen(true);
-      } else if (hash === '#admin' || hash === '#dashboard') {
+      } else if (hash === '#admin') {
         setAuthView(null);
         setSalesOpen(false);
         setSuperAdminOpen(false);
+        setMyPageOpen(false);
         setAdminOpen(true);
-      } else if (hash === '#my-page' || hash === '#mypage') {
+      } else if (
+        hash === '#dashboard' ||
+        hash === '#back-office' ||
+        hash === '#backoffice' ||
+        hash === '#my-page' ||
+        hash === '#mypage'
+      ) {
         setAuthView(null);
         setAdminOpen(false);
         setSuperAdminOpen(false);
@@ -364,9 +371,23 @@ export default function App() {
     setSalesOpen(false);
     setMyPageOpen(false);
     if (
-      ['#login', '#signup', '#reset', '#account', '#my-page', '#mypage', '#admin', '#superadmin', '#saas-admin', '#dashboard', '#sales', '#pricing', '#why-lynk'].includes(
-        window.location.hash.toLowerCase()
-      )
+      [
+        '#login',
+        '#signup',
+        '#reset',
+        '#account',
+        '#my-page',
+        '#mypage',
+        '#back-office',
+        '#backoffice',
+        '#admin',
+        '#superadmin',
+        '#saas-admin',
+        '#dashboard',
+        '#sales',
+        '#pricing',
+        '#why-lynk'
+      ].includes(window.location.hash.toLowerCase())
     ) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
     }
@@ -552,15 +573,62 @@ export default function App() {
     github: <GitHubIcon className="w-4 h-4" />
   };
 
-  if (myPageOpen && user) {
+  if (myPageOpen || (adminOpen && authReady && user && !isAdmin)) {
+    if (!authReady) {
+      return (
+        <BrandLogoProvider customLogoUrl="">
+          <div className="min-h-screen bg-[#06060a] flex items-center justify-center">
+            <div className="w-6 h-6 rounded-full border-2 border-white/20 border-t-[#ff1717] animate-spin" />
+          </div>
+        </BrandLogoProvider>
+      );
+    }
+    if (!user) {
+      return (
+        <BrandLogoProvider customLogoUrl="">
+          <div className="min-h-screen bg-[#040406] text-white">
+            <AuthView
+              initialMode="login"
+              user={null}
+              authReady={authReady}
+              isAdmin={false}
+              isPaidUser={false}
+              userPlan="free"
+              claimedHandle={claimedHandle}
+              onOpenMyPage={openMyPage}
+              onBack={closeOverlay}
+              onNavigateTab={tab => {
+                closeOverlay();
+                setActiveView(config.tabs[tab] ? tab : enabledTabs[0] ?? 'bio');
+              }}
+            />
+          </div>
+          <OfflineIndicator />
+        </BrandLogoProvider>
+      );
+    }
     return (
       <BrandLogoProvider customLogoUrl="">
         <UserPageStudio
           user={user}
           initialHandle={claimedHandle}
+          isPaidUser={isPaidUser}
+          isAdmin={isAdmin}
+          userPlan={userPlan}
           socialIcons={sharedSocialIcons}
+          onRequestUpgrade={openSales}
           onOpenLiveHandle={navigateToHandle}
-          onBack={() => openAuth('login')}
+          onOpenSiteAdmin={isAdmin ? openAdmin : undefined}
+          onOpenSuperAdmin={isAdmin ? openSuperAdmin : undefined}
+          onUserUpdated={() => {
+            setUser(auth.currentUser);
+            setUserVersion(v => v + 1);
+          }}
+          onSignedOut={() => {
+            setUser(null);
+            closeOverlay();
+          }}
+          onBack={closeOverlay}
         />
         <OfflineIndicator />
       </BrandLogoProvider>
@@ -840,11 +908,15 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         setClaimedHandle('');
-                        openAuth(user ? 'login' : 'signup');
+                        if (user) {
+                          openMyPage();
+                        } else {
+                          openAuth('signup');
+                        }
                       }}
                       className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#ff1717] hover:bg-[#e01212] text-sm font-semibold text-white transition-colors cursor-pointer"
                     >
-                      <span>{user ? 'Open your account' : 'Create your free LynK'}</span>
+                      <span>{user ? 'Open Back Office' : 'Create your free LynK'}</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                     <button
@@ -1538,6 +1610,23 @@ export default function App() {
                   <>
                     <button
                       type="button"
+                      onClick={openMyPage}
+                      className={`transition-colors cursor-pointer font-semibold ${
+                        isWebsiteMode
+                          ? 'text-[#ff1717] hover:text-[#111114]'
+                          : 'text-white hover:text-[#ffcc00]'
+                      }`}
+                    >
+                      Back Office
+                    </button>
+                    <span
+                      aria-hidden="true"
+                      className={isWebsiteMode ? 'text-[#111114]/25' : 'text-white/25'}
+                    >
+                      &middot;
+                    </span>
+                    <button
+                      type="button"
                       onClick={() => openAuth('login')}
                       className={`transition-colors cursor-pointer ${
                         isWebsiteMode ? 'hover:text-[#111114]' : 'hover:text-white'
@@ -1562,7 +1651,7 @@ export default function App() {
                               : 'text-[#ffcc00] hover:text-white'
                           }`}
                         >
-                          Admin
+                          Site Admin
                         </button>
                       </>
                     )}

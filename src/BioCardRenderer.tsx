@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowRight,
@@ -14,7 +14,13 @@ import {
   Sparkles,
   User as UserIcon
 } from 'lucide-react';
-import type { BioLinkItem, SiteConfig } from './siteConfig';
+import {
+  BioBannerConfig,
+  BioLinkItem,
+  SiteConfig,
+  isSafeBannerUrl,
+  normalizeBioBanner
+} from './siteConfig';
 import { getBioTemplate } from './bioTemplates';
 import { BioHubWordmark } from './BioHubLogo';
 
@@ -39,6 +45,62 @@ interface BioCardRendererProps {
   getLinkIcon: (item: BioLinkItem) => React.ReactNode;
 }
 
+const BANNER_HEIGHT_CLASS: Record<BioBannerConfig['height'], string> = {
+  compact: 'h-32',
+  medium: 'h-44',
+  tall: 'h-56'
+};
+
+function BioTopBanner({
+  banner,
+  fadeColor,
+  fillParent = false,
+  className = ''
+}: {
+  banner: BioBannerConfig;
+  fadeColor: string;
+  fillParent?: boolean;
+  className?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [banner.imageUrl]);
+
+  if (!banner.imageUrl || !isSafeBannerUrl(banner.imageUrl) || failed) return null;
+
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none overflow-hidden ${
+        fillParent ? 'absolute inset-0' : `absolute inset-x-0 top-0 ${BANNER_HEIGHT_CLASS[banner.height]}`
+      } ${className}`}
+    >
+      <img
+        src={banner.imageUrl}
+        alt=""
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className="w-full h-full object-cover"
+        style={{
+          opacity: banner.opacity / 100,
+          objectPosition: `${banner.cropX}% ${banner.cropY}%`,
+          transform: `scale(${banner.zoom})`,
+          transformOrigin: `${banner.cropX}% ${banner.cropY}%`
+        }}
+      />
+      <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-transparent" />
+      <div
+        className="absolute inset-0"
+        style={{
+          background: `linear-gradient(to top, ${fadeColor} 0%, ${fadeColor}b3 32%, transparent 100%)`
+        }}
+      />
+    </div>
+  );
+}
+
 export default function BioCardRenderer({
   bio,
   isSignedIn,
@@ -53,6 +115,8 @@ export default function BioCardRenderer({
 }: BioCardRendererProps) {
   const template = getBioTemplate(bio.templateId);
   const id = template.id;
+  const banner = normalizeBioBanner(bio.banner);
+  const hasBanner = Boolean(banner.imageUrl && isSafeBannerUrl(banner.imageUrl));
 
   const renderSocialRow = (
     tone: 'dark' | 'light' | 'cobalt' | 'champagne' | 'gold' | 'crimson' | 'studio'
@@ -116,54 +180,62 @@ export default function BioCardRenderer({
     );
   };
 
-  const renderTopControls = (light = false) => (
-    <div className="relative z-10 flex items-center justify-between gap-2 mb-5">
-      {light ? (
-        <span className="font-['Space_Grotesk'] text-sm font-bold tracking-tight text-[#141416]">
-          LynK
-        </span>
-      ) : (
-        <BioHubWordmark size="xs" withIcon forceDefault />
-      )}
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={onOpenAccount}
-          aria-label={isSignedIn ? 'Open account' : 'Sign in'}
-          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
-            light
-              ? 'bg-[#141416]/[0.05] border-[#141416]/[0.12] text-[#141416] hover:bg-[#141416] hover:text-white'
-              : 'bg-white/[0.05] border-white/[0.1] text-[#e4e4ec] hover:border-white/30'
-          }`}
-        >
-          <UserIcon className="w-3.5 h-3.5" />
-          <span>{isSignedIn ? 'Account' : 'Sign in'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={onShare}
-          aria-label="Copy LynK link"
-          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
-            light
-              ? 'bg-[#141416]/[0.05] border-[#141416]/[0.12] text-[#141416] hover:bg-[#141416] hover:text-white'
-              : 'bg-white/[0.05] border-white/[0.1] text-[#e4e4ec] hover:border-white/30'
-          }`}
-        >
-          {copiedLink ? (
-            <>
-              <Check className="w-3.5 h-3.5 text-emerald-500" />
-              <span>Copied</span>
-            </>
-          ) : (
-            <>
-              <Share2 className="w-3.5 h-3.5" />
-              <span>Share</span>
-            </>
-          )}
-        </button>
+  const renderTopControls = (light = false) => {
+    const overDarkBanner = hasBanner && light;
+    const useDarkPill = overDarkBanner;
+    return (
+      <div className="relative z-10 flex items-center justify-between gap-2 mb-5">
+        {light && !overDarkBanner ? (
+          <span className="font-['Space_Grotesk'] text-sm font-bold tracking-tight text-[#141416]">
+            LynK
+          </span>
+        ) : (
+          <BioHubWordmark size="xs" withIcon forceDefault />
+        )}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onOpenAccount}
+            aria-label={isSignedIn ? 'Open account' : 'Sign in'}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+              useDarkPill
+                ? 'bg-black/45 backdrop-blur-md border-white/20 text-white hover:bg-black/65'
+                : light
+                ? 'bg-[#141416]/[0.05] border-[#141416]/[0.12] text-[#141416] hover:bg-[#141416] hover:text-white'
+                : 'bg-white/[0.08] backdrop-blur-md border-white/[0.14] text-[#f0f0f5] hover:border-white/35'
+            }`}
+          >
+            <UserIcon className="w-3.5 h-3.5" />
+            <span>{isSignedIn ? 'Account' : 'Sign in'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onShare}
+            aria-label="Copy LynK link"
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+              useDarkPill
+                ? 'bg-black/45 backdrop-blur-md border-white/20 text-white hover:bg-black/65'
+                : light
+                ? 'bg-[#141416]/[0.05] border-[#141416]/[0.12] text-[#141416] hover:bg-[#141416] hover:text-white'
+                : 'bg-white/[0.08] backdrop-blur-md border-white/[0.14] text-[#f0f0f5] hover:border-white/35'
+            }`}
+          >
+            {copiedLink ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Share</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   // ---------------- REFERENCE #1: PORTFOLIOHUB NOIR ("arik." editorial) ----------------
   if (id === 'portfolio-hub') {
@@ -210,14 +282,18 @@ export default function BioCardRenderer({
             </div>
           </div>
 
-          {/* Moody B&W Portrait dissolving into #0e0e0e */}
-          <div className="relative h-64 w-full -mt-2 overflow-hidden">
-            <img
-              src={bio.avatarUrl}
-              alt={bio.displayName}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover object-[50%_18%] grayscale contrast-[1.12] brightness-[0.86]"
-            />
+          {/* Moody B&W Portrait (or Paid Banner) dissolving into #0e0e0e */}
+          <div className={`relative ${hasBanner ? BANNER_HEIGHT_CLASS[banner.height] : 'h-64'} w-full -mt-2 overflow-hidden`}>
+            {hasBanner ? (
+              <BioTopBanner banner={banner} fadeColor="#0e0e0e" fillParent />
+            ) : (
+              <img
+                src={bio.avatarUrl}
+                alt={bio.displayName}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-[50%_18%] grayscale contrast-[1.12] brightness-[0.86]"
+              />
+            )}
             <div
               aria-hidden="true"
               className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_28%,#0e0e0e_85%)]"
@@ -336,6 +412,7 @@ export default function BioCardRenderer({
           }}
         >
           {/* Warm corner aura */}
+          <BioTopBanner banner={banner} fadeColor="#080808" className="z-0" />
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -top-16 -left-12 w-56 h-56 rounded-full bg-[#eab308]/12 blur-3xl"
@@ -516,13 +593,16 @@ export default function BioCardRenderer({
         <div className="relative rounded-[28px] bg-[#101114] text-white border border-white/[0.1] overflow-hidden p-3 shadow-[0_28px_80px_rgba(0,0,0,0.9)] space-y-2.5">
           {/* HERO BENTO TILE */}
           <div className="relative rounded-2xl bg-[linear-gradient(135deg,#2b2c30_0%,#141519_62%,#0d0e11_100%)] border border-white/[0.08] overflow-hidden min-h-[245px] p-4 flex flex-col justify-between">
-            {/* Background Portrait / Product Visual */}
-            <img
-              src={bio.avatarUrl}
-              alt={bio.displayName}
-              referrerPolicy="no-referrer"
-              className="pointer-events-none absolute right-0 bottom-0 h-full w-[62%] object-cover object-top opacity-55"
-            />
+            {hasBanner ? (
+              <BioTopBanner banner={banner} fadeColor="#141519" fillParent className="z-0" />
+            ) : (
+              <img
+                src={bio.avatarUrl}
+                alt={bio.displayName}
+                referrerPolicy="no-referrer"
+                className="pointer-events-none absolute right-0 bottom-0 h-full w-[62%] object-cover object-top opacity-55"
+              />
+            )}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,#1c1d22_28%,rgba(20,21,25,0.65)_62%,rgba(16,17,20,0.35)_100%)]"
@@ -696,7 +776,12 @@ export default function BioCardRenderer({
       <div className="relative w-full max-w-[390px]">
         <div className="relative rounded-[30px] bg-[#0c0d11] border border-white/[0.1] overflow-hidden shadow-[0_28px_72px_rgba(0,0,0,0.82)]">
           {/* Atmospheric Banner Header */}
-          <div className="h-28 w-full relative overflow-hidden bg-[linear-gradient(125deg,#1f0d10_0%,#11131a_55%,#271b0d_100%)] px-5 pt-4">
+          <div
+            className={`${
+              hasBanner ? BANNER_HEIGHT_CLASS[banner.height] : 'h-28'
+            } w-full relative overflow-hidden bg-[linear-gradient(125deg,#1f0d10_0%,#11131a_55%,#271b0d_100%)] px-5 pt-4`}
+          >
+            <BioTopBanner banner={banner} fadeColor="#0c0d11" fillParent />
             <div
               aria-hidden="true"
               className="pointer-events-none absolute -top-10 right-0 w-44 h-44 rounded-full bg-[#ff2e2e]/20 blur-3xl"
@@ -800,13 +885,17 @@ export default function BioCardRenderer({
       <div className="relative w-full max-w-[390px]">
         <div className="relative rounded-[30px] bg-[#110f0d] text-[#f8f4ee] border border-[#d4b483]/22 overflow-hidden shadow-[0_28px_72px_rgba(0,0,0,0.86)]">
           {/* Portrait Hero with Warm Espresso Scrim */}
-          <div className="relative h-56 w-full bg-[#1b1815]">
-            <img
-              src={bio.avatarUrl}
-              alt={bio.displayName}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover object-[50%_20%]"
-            />
+          <div className={`relative ${hasBanner ? BANNER_HEIGHT_CLASS[banner.height] : 'h-56'} w-full bg-[#1b1815]`}>
+            {hasBanner ? (
+              <BioTopBanner banner={banner} fadeColor="#110f0d" fillParent />
+            ) : (
+              <img
+                src={bio.avatarUrl}
+                alt={bio.displayName}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-[50%_20%]"
+              />
+            )}
             <div
               aria-hidden="true"
               className="absolute inset-0 bg-gradient-to-t from-[#110f0d] via-[#110f0d]/45 to-black/35"
@@ -904,13 +993,17 @@ export default function BioCardRenderer({
       <div className="relative w-full max-w-[390px]">
         <div className="relative rounded-[28px] bg-[#09090b] text-white border border-white/[0.12] overflow-hidden shadow-[0_28px_80px_rgba(0,0,0,0.92)]">
           {/* Full-Bleed Stage Cover Hero */}
-          <div className="relative h-56 w-full bg-[#141418]">
-            <img
-              src={bio.featured.imageUrl || bio.avatarUrl}
-              alt={bio.displayName}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover object-center contrast-[1.08]"
-            />
+          <div className={`relative ${hasBanner ? BANNER_HEIGHT_CLASS[banner.height] : 'h-56'} w-full bg-[#141418]`}>
+            {hasBanner ? (
+              <BioTopBanner banner={banner} fadeColor="#09090b" fillParent />
+            ) : (
+              <img
+                src={bio.featured.imageUrl || bio.avatarUrl}
+                alt={bio.displayName}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-center contrast-[1.08]"
+              />
+            )}
             <div
               aria-hidden="true"
               className="absolute inset-0 bg-gradient-to-t from-[#09090b] via-[#09090b]/50 to-black/35"
@@ -1007,10 +1100,11 @@ export default function BioCardRenderer({
   if (id === 'editorial-light') {
     return (
       <div className="relative w-full max-w-[390px]">
-        <div className="relative rounded-[30px] bg-[#f5f3ee] text-[#141416] border border-[#141416]/15 px-6 pt-5 pb-6 shadow-[0_28px_72px_rgba(0,0,0,0.55)]">
+        <div className="relative overflow-hidden rounded-[30px] bg-[#f5f3ee] text-[#141416] border border-[#141416]/15 px-6 pt-5 pb-6 shadow-[0_28px_72px_rgba(0,0,0,0.55)]">
+          <BioTopBanner banner={banner} fadeColor="#f5f3ee" className="z-0" />
           {renderTopControls(true)}
 
-          <div className="flex items-start gap-4 pb-5 border-b border-[#141416]/12">
+          <div className="relative z-10 flex items-start gap-4 pb-5 border-b border-[#141416]/12">
             <div className="w-[74px] h-[74px] rounded-xl overflow-hidden bg-[#e5e2d9] shrink-0 border border-[#141416]/10">
               <img
                 src={bio.avatarUrl}
@@ -1105,10 +1199,11 @@ export default function BioCardRenderer({
           aria-hidden="true"
           className="absolute -inset-2 rounded-[38px] bg-[radial-gradient(circle_at_25%_15%,rgba(59,130,246,0.4),rgba(34,211,238,0.16),transparent_72%)] blur-2xl"
         />
-        <div className="relative rounded-[32px] bg-[linear-gradient(165deg,#0c1c3e_0%,#071022_55%,#091326_100%)] border border-blue-400/25 px-5 pt-4 pb-6 shadow-[0_28px_72px_rgba(0,0,0,0.8)]">
+        <div className="relative overflow-hidden rounded-[32px] bg-[linear-gradient(165deg,#0c1c3e_0%,#071022_55%,#091326_100%)] border border-blue-400/25 px-5 pt-4 pb-6 shadow-[0_28px_72px_rgba(0,0,0,0.8)]">
+          <BioTopBanner banner={banner} fadeColor="#0a1630" className="z-0" />
           {renderTopControls(false)}
 
-          <div className="text-center mb-5">
+          <div className="relative z-10 text-center mb-5">
             <div className="relative inline-flex items-center justify-center mb-3.5">
               <div className="w-22 h-22 rounded-full overflow-hidden ring-2 ring-cyan-300/60 shadow-[0_0_24px_rgba(59,130,246,0.45)] bg-slate-900">
                 <img
@@ -1194,10 +1289,11 @@ export default function BioCardRenderer({
   if (id === 'merchant-store') {
     return (
       <div className="relative w-full max-w-[390px]">
-        <div className="relative rounded-[30px] bg-white text-[#111114] border border-[#111114]/12 px-5 pt-4 pb-6 shadow-[0_28px_72px_rgba(0,0,0,0.55)]">
+        <div className="relative overflow-hidden rounded-[30px] bg-white text-[#111114] border border-[#111114]/12 px-5 pt-4 pb-6 shadow-[0_28px_72px_rgba(0,0,0,0.55)]">
+          <BioTopBanner banner={banner} fadeColor="#ffffff" className="z-0" />
           {renderTopControls(true)}
 
-          <div className="text-center pb-5 border-b border-[#111114]/10">
+          <div className="relative z-10 text-center pb-5 border-b border-[#111114]/10">
             <div className="w-20 h-20 rounded-full overflow-hidden mx-auto mb-3 ring-2 ring-[#dc2626]/25 bg-neutral-100">
               <img
                 src={bio.avatarUrl}
@@ -1276,10 +1372,11 @@ export default function BioCardRenderer({
   if (id === 'emerald-wellness') {
     return (
       <div className="relative w-full max-w-[390px]">
-        <div className="relative rounded-[34px] bg-[#f0f5f1] text-[#14261c] border border-[#166534]/18 px-6 pt-5 pb-6 shadow-[0_28px_72px_rgba(0,0,0,0.5)]">
+        <div className="relative overflow-hidden rounded-[34px] bg-[#f0f5f1] text-[#14261c] border border-[#166534]/18 px-6 pt-5 pb-6 shadow-[0_28px_72px_rgba(0,0,0,0.5)]">
+          <BioTopBanner banner={banner} fadeColor="#f0f5f1" className="z-0" />
           {renderTopControls(true)}
 
-          <div className="text-center pb-5">
+          <div className="relative z-10 text-center pb-5">
             <div className="w-22 h-22 rounded-[26px] overflow-hidden mx-auto mb-3.5 border-2 border-[#166534]/25 bg-[#dce7de]">
               <img
                 src={bio.avatarUrl}
@@ -1363,10 +1460,11 @@ export default function BioCardRenderer({
           aria-hidden="true"
           className="absolute -inset-2 rounded-[38px] bg-[radial-gradient(circle_at_70%_15%,rgba(168,85,247,0.38),rgba(236,72,153,0.16),transparent_72%)] blur-2xl"
         />
-        <div className="relative rounded-[32px] bg-[linear-gradient(170deg,#1a1030_0%,#120d1d_55%,#0d0a16_100%)] border border-purple-400/25 px-5 pt-4 pb-6 shadow-[0_28px_72px_rgba(0,0,0,0.85)]">
+        <div className="relative overflow-hidden rounded-[32px] bg-[linear-gradient(170deg,#1a1030_0%,#120d1d_55%,#0d0a16_100%)] border border-purple-400/25 px-5 pt-4 pb-6 shadow-[0_28px_72px_rgba(0,0,0,0.85)]">
+          <BioTopBanner banner={banner} fadeColor="#150e25" className="z-0" />
           {renderTopControls(false)}
 
-          <div className="flex items-center gap-3.5 mb-4">
+          <div className="relative z-10 flex items-center gap-3.5 mb-4">
             <div className="w-18 h-18 rounded-2xl overflow-hidden ring-2 ring-purple-400/55 shrink-0 bg-[#1d152e]">
               <img
                 src={bio.avatarUrl}
@@ -1457,6 +1555,7 @@ export default function BioCardRenderer({
       />
       <div className="relative rounded-[36px] bg-gradient-to-b from-[#16161b] via-[#09090c] to-[#060608] p-[1.5px] shadow-[0_28px_72px_rgba(0,0,0,0.85)] ring-1 ring-white/[0.08]">
         <div className="rounded-[34.5px] bg-[#070709] px-5 pt-4 pb-5 overflow-hidden relative">
+          <BioTopBanner banner={banner} fadeColor="#070709" className="z-0" />
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-72 h-44 rounded-full bg-[radial-gradient(circle,rgba(255,23,23,0.26)_0%,rgba(255,204,0,0.08)_45%,transparent_72%)] blur-2xl"

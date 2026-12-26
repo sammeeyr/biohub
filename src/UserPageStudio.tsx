@@ -3,28 +3,71 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowDown,
   ArrowLeft,
+  ArrowRight,
   ArrowUp,
   Check,
   CheckCircle,
   Copy,
+  Crown,
   ExternalLink,
   Eye,
   EyeOff,
+  KeyRound,
+  LayoutDashboard,
   Link2,
+  LogOut,
+  Menu,
+  Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
+  QrCode,
+  RefreshCw,
   Save,
-  Trash2
+  Settings,
+  Shield,
+  ShoppingBag,
+  Store,
+  Trash2,
+  Upload,
+  User as UserIcon,
+  X
 } from 'lucide-react';
-import { User } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
-import { db } from './firebase';
-import { BioLinkItem, SiteConfig } from './siteConfig';
+import {
+  User,
+  reload,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signOut,
+  updateProfile
+} from 'firebase/auth';
+import {
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc
+} from 'firebase/firestore';
+import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
+import { auth, db, storage, USER_CONSTRAINTS } from './firebase';
+import { BioLinkItem, DEFAULT_SITE_CONFIG, SiteConfig } from './siteConfig';
 import { BIO_TEMPLATES, BioTemplateId } from './bioTemplates';
 import BioCardRenderer from './BioCardRenderer';
+import BioBannerControls from './BioBannerControls';
+import AdminStorefrontSection from './AdminStorefrontSection';
+import AdminOrdersView from './AdminOrdersView';
+import AdminQRCodeSection from './AdminQRCodeSection';
+import { BioHubWordmark } from './BioHubLogo';
 import {
   PUBLIC_HANDLE_DOMAIN,
   buildDefaultUserBio,
@@ -36,9 +79,21 @@ import {
   saveUserPageWithHandle
 } from './handleUtils';
 
+export type BackOfficeTab =
+  | 'overview'
+  | 'page'
+  | 'storefront'
+  | 'orders'
+  | 'qrcode'
+  | 'account';
+
 interface UserPageStudioProps {
   user: User;
   initialHandle?: string;
+  initialTab?: BackOfficeTab;
+  isPaidUser?: boolean;
+  isAdmin?: boolean;
+  userPlan?: string;
   socialIcons: {
     tiktok: React.ReactNode;
     instagram: React.ReactNode;
@@ -46,7 +101,12 @@ interface UserPageStudioProps {
     whatsappLarge: React.ReactNode;
     github: React.ReactNode;
   };
+  onRequestUpgrade?: () => void;
   onOpenLiveHandle: (handle: string) => void;
+  onOpenSiteAdmin?: () => void;
+  onOpenSuperAdmin?: () => void;
+  onUserUpdated?: () => void;
+  onSignedOut?: () => void;
   onBack: () => void;
 }
 
@@ -55,20 +115,57 @@ const inputCls =
   'w-full px-3.5 py-2.5 rounded-xl bg-[#07070b] border border-white/[0.1] focus:border-[#ff1717] focus:outline-none text-sm text-white placeholder:text-[#5f5f6d] transition-colors';
 const labelCls = 'block text-xs font-medium text-[#b4b4c0] mb-1.5';
 
+function sanitizePhotoUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol === 'https:' || u.protocol === 'http:') return u.toString();
+    return '';
+  } catch {
+    return '';
+  }
+}
+
 export default function UserPageStudio({
   user,
   initialHandle = '',
+  initialTab = 'overview',
+  isPaidUser = false,
+  isAdmin = false,
+  userPlan = 'free',
   socialIcons,
+  onRequestUpgrade,
   onOpenLiveHandle,
+  onOpenSiteAdmin,
+  onOpenSuperAdmin,
+  onUserUpdated,
+  onSignedOut,
   onBack
 }: UserPageStudioProps) {
   const [loading, setLoading] = useState(true);
+  const [studioTab, setStudioTab] = useState<BackOfficeTab>(initialTab);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
   const [savedHandle, setSavedHandle] = useState('');
   const [handleInput, setHandleInput] = useState(normalizeHandle(initialHandle));
   const [published, setPublished] = useState(true);
+  const [storeEnabled, setStoreEnabled] = useState(false);
+  const [storeTitle, setStoreTitle] = useState('Shop');
+  const [storeSubtitle, setStoreSubtitle] = useState('');
   const [bio, setBio] = useState<SiteConfig['bio']>(() =>
     buildDefaultUserBio(user.displayName || '', normalizeHandle(initialHandle))
   );
+
+  // Overview summary counts (bounded one-time reads, never real-time loops)
+  const [productCount, setProductCount] = useState<number>(0);
+  const [orderStats, setOrderStats] = useState<{ total: number; pending: number; paid: number }>({
+    total: 0,
+    pending: 0,
+    paid: 0
+  });
+  const [statsLoaded, setStatsLoaded] = useState(false);
 
   const [availability, setAvailability] = useState<{
     status: 'idle' | 'checking' | 'available' | 'yours' | 'taken' | 'invalid';
@@ -78,6 +175,37 @@ export default function UserPageStudio({
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [copied, setCopied] = useState(false);
+
+  // Email verification state
+  const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [checkingVerify, setCheckingVerify] = useState(false);
+
+  // Account & Plan form state
+  const avatarFileRef = useRef<HTMLInputElement>(null);
+  const [acctDisplayName, setAcctDisplayName] = useState(user.displayName ?? '');
+  const [acctPhotoUrl, setAcctPhotoUrl] = useState(user.photoURL ?? '');
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [savingAccount, setSavingAccount] = useState(false);
+  const [sendingReset, setSendingReset] = useState(false);
+  const [requestingPro, setRequestingPro] = useState(false);
+  const [proRequested, setProRequested] = useState(false);
+  const [acctNotice, setAcctNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    setAcctDisplayName(user.displayName ?? '');
+    setAcctPhotoUrl(user.photoURL ?? '');
+  }, [user.uid, user.displayName, user.photoURL]);
+
+  // Close mobile drawer on Escape
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileMenuOpen]);
 
   // Load existing user page + handle if already created
   useEffect(() => {
@@ -92,13 +220,17 @@ export default function UserPageStudio({
           setSavedHandle(h);
           setHandleInput(h);
           setPublished(data.published !== false);
+          setStoreEnabled(Boolean(data.storeEnabled));
+          setStoreTitle(
+            typeof data.storeTitle === 'string' && data.storeTitle.trim() ? data.storeTitle : 'Shop'
+          );
+          setStoreSubtitle(typeof data.storeSubtitle === 'string' ? data.storeSubtitle : '');
           setBio(mergeUserBio(data.bio as Partial<SiteConfig['bio']>, user.displayName || h));
         } else {
-          // Try reading handle stored on private user profile if any
-          const uSnap = await getDoc(doc(db, 'users', user.uid));
+          const uSnap = user.emailVerified ? await getDoc(doc(db, 'users', user.uid)) : null;
           if (!active) return;
           const uHandle =
-            uSnap.exists() && typeof (uSnap.data() as { handle?: unknown }).handle === 'string'
+            uSnap && uSnap.exists() && typeof (uSnap.data() as { handle?: unknown }).handle === 'string'
               ? normalizeHandle((uSnap.data() as { handle: string }).handle)
               : normalizeHandle(initialHandle);
           if (uHandle) setHandleInput(uHandle);
@@ -114,7 +246,38 @@ export default function UserPageStudio({
     return () => {
       active = false;
     };
-  }, [user.uid, user.displayName, initialHandle]);
+  }, [user.uid, user.displayName, user.emailVerified, initialHandle]);
+
+  // Load bounded overview stats once handle exists & user email is verified
+  useEffect(() => {
+    if (!savedHandle || !user.emailVerified || studioTab !== 'overview') return;
+    let active = true;
+    const loadStats = async () => {
+      try {
+        const [prodSnap, ordSnap] = await Promise.all([
+          getDocs(query(collection(db, 'userPages', user.uid, 'products'), limit(100))),
+          getDocs(query(collection(db, 'userPages', user.uid, 'orders'), limit(100)))
+        ]);
+        if (!active) return;
+        setProductCount(prodSnap.size);
+        let pending = 0;
+        let paid = 0;
+        ordSnap.forEach(d => {
+          const data = d.data() as { paymentStatus?: string; orderStatus?: string };
+          if (data.paymentStatus === 'paid') paid += 1;
+          else if (data.orderStatus !== 'cancelled') pending += 1;
+        });
+        setOrderStats({ total: ordSnap.size, pending, paid });
+        setStatsLoaded(true);
+      } catch {
+        if (active) setStatsLoaded(true);
+      }
+    };
+    void loadStats();
+    return () => {
+      active = false;
+    };
+  }, [savedHandle, user.uid, user.emailVerified, studioTab]);
 
   // Debounced live handle availability check
   useEffect(() => {
@@ -150,6 +313,9 @@ export default function UserPageStudio({
         nextHandle: handleInput,
         previousHandle: savedHandle,
         published,
+        storeEnabled,
+        storeTitle,
+        storeSubtitle,
         bio
       });
       setSavedHandle(result.handle);
@@ -185,6 +351,169 @@ export default function UserPageStudio({
     }
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
+  };
+
+  const handleResendVerification = async () => {
+    setVerifyMsg(null);
+    setVerifyError(null);
+    try {
+      await sendEmailVerification(user);
+      setVerifyMsg('Verification link sent. Check your inbox and spam folder.');
+    } catch (err) {
+      setVerifyError(err instanceof Error ? err.message : 'Could not send verification email.');
+    }
+  };
+
+  const handleRefreshVerification = async () => {
+    setCheckingVerify(true);
+    setVerifyMsg(null);
+    setVerifyError(null);
+    try {
+      await reload(user);
+      await user.getIdToken(true);
+      onUserUpdated?.();
+      if (auth.currentUser?.emailVerified) {
+        setVerifyMsg('Email verified! All back office features are unlocked.');
+      } else {
+        setVerifyMsg('Still waiting on verification. Click the email link, then retry.');
+      }
+    } catch (err) {
+      setVerifyError(err instanceof Error ? err.message : 'Could not refresh session.');
+    } finally {
+      setCheckingVerify(false);
+    }
+  };
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setAcctNotice({ type: 'err', text: 'Select a PNG, JPG, WebP, or GIF image.' });
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setAcctNotice({ type: 'err', text: 'Avatar image must be 3 MB or smaller.' });
+      return;
+    }
+    setUploadingAvatar(true);
+    setAcctNotice(null);
+    try {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-60);
+      const target = storageRef(storage, `avatars/${user.uid}/${Date.now()}_${safeName}`);
+      await uploadBytes(target, file, { contentType: file.type });
+      const url = await getDownloadURL(target);
+      setAcctPhotoUrl(url);
+      setAcctNotice({ type: 'ok', text: 'Avatar uploaded. Click Save account profile to apply.' });
+    } catch (err) {
+      setAcctNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Could not upload avatar image.'
+      });
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleSaveAccountProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = acctDisplayName.trim().slice(0, USER_CONSTRAINTS.displayNameMax);
+    if (!trimmedName) {
+      setAcctNotice({ type: 'err', text: 'Display name cannot be empty.' });
+      return;
+    }
+    const cleanPhoto = acctPhotoUrl.trim() ? sanitizePhotoUrl(acctPhotoUrl) : '';
+    if (acctPhotoUrl.trim() && !cleanPhoto) {
+      setAcctNotice({ type: 'err', text: 'Avatar URL must start with https:// or http://.' });
+      return;
+    }
+    setSavingAccount(true);
+    setAcctNotice(null);
+    try {
+      await updateProfile(user, { displayName: trimmedName, photoURL: cleanPhoto || null });
+      if (user.email && user.emailVerified) {
+        const ref = doc(db, 'users', user.uid);
+        const snap = await getDoc(ref);
+        if (snap.exists()) {
+          await updateDoc(ref, { displayName: trimmedName, updatedAt: serverTimestamp() });
+        } else {
+          const authProvider = user.providerData.some(p => p.providerId === 'google.com')
+            ? 'google'
+            : 'password';
+          await setDoc(ref, {
+            uid: user.uid,
+            displayName: trimmedName,
+            email: user.email,
+            authProvider,
+            plan: 'free',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
+        }
+      }
+      onUserUpdated?.();
+      setAcctNotice({ type: 'ok', text: 'Account profile saved.' });
+    } catch (err) {
+      setAcctNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Could not save account profile.'
+      });
+    } finally {
+      setSavingAccount(false);
+    }
+  };
+
+  const handleAccountPasswordReset = async () => {
+    if (!user.email) return;
+    setSendingReset(true);
+    setAcctNotice(null);
+    try {
+      await sendPasswordResetEmail(auth, user.email);
+      setAcctNotice({ type: 'ok', text: `Password reset link sent to ${user.email}.` });
+    } catch (err) {
+      setAcctNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Could not send password reset email.'
+      });
+    } finally {
+      setSendingReset(false);
+    }
+  };
+
+  const handleRequestProUpgrade = async () => {
+    if (!user.email || !user.emailVerified) return;
+    setRequestingPro(true);
+    setAcctNotice(null);
+    try {
+      const cleanName = (acctDisplayName || user.displayName || user.email.split('@')[0] || 'User')
+        .trim()
+        .slice(0, 100);
+      await addDoc(collection(db, 'leadSubmissions'), {
+        name: cleanName,
+        email: user.email.trim().slice(0, 160),
+        message: `Pro account upgrade request for UID ${user.uid}. Please enable Pro access after payment confirmation.`,
+        sourceBlockId: 'account-pro-upgrade',
+        createdAt: serverTimestamp()
+      });
+      setProRequested(true);
+      setAcctNotice({
+        type: 'ok',
+        text: 'Upgrade request sent! We will activate Pro once payment is confirmed.'
+      });
+    } catch {
+      setAcctNotice({
+        type: 'err',
+        text: 'Could not submit your upgrade request right now. Please try again.'
+      });
+    } finally {
+      setRequestingPro(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    await signOut(auth);
+    if (onSignedOut) onSignedOut();
+    else onBack();
   };
 
   const updateLink = (idx: number, patch: Partial<BioLinkItem>) => {
@@ -234,385 +563,1260 @@ export default function UserPageStudio({
     .map(s => s.trim())
     .filter(Boolean);
 
-  return (
-    <div className="min-h-screen bg-[#06060a] text-white font-['Inter',system-ui,sans-serif]">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-40 h-16 bg-[#07070c]/92 backdrop-blur-xl border-b border-white/[0.08]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-full flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+  const hasPasswordProvider = user.providerData.some(p => p.providerId === 'password');
+  const providerLabels =
+    user.providerData
+      .map(p =>
+        p.providerId === 'google.com'
+          ? 'Google'
+          : p.providerId === 'password'
+          ? 'Email & Password'
+          : p.providerId
+      )
+      .join(', ') || 'Standard';
+
+  const initials = (acctDisplayName || user.displayName || user.email || 'L')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(p => p[0]?.toUpperCase() ?? '')
+    .join('');
+
+  const effectivePlanLabel = isAdmin
+    ? 'Admin · Pro'
+    : userPlan === 'agency'
+    ? 'Agency'
+    : isPaidUser || userPlan === 'pro'
+    ? 'Pro'
+    : 'Free';
+
+  const navGroups: {
+    heading: string;
+    items: { id: BackOfficeTab; label: string; icon: React.ComponentType<{ className?: string }> }[];
+  }[] = [
+    {
+      heading: 'Workspace',
+      items: [
+        { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+        { id: 'page', label: 'Page & Handle', icon: Link2 },
+        { id: 'storefront', label: 'Storefront', icon: Store },
+        { id: 'orders', label: 'Orders & Payments', icon: Package },
+        { id: 'qrcode', label: 'QR Code', icon: QrCode }
+      ]
+    },
+    {
+      heading: 'Account',
+      items: [{ id: 'account', label: 'Account & Plan', icon: Settings }]
+    }
+  ];
+
+  const allNavItems = navGroups.flatMap(g => g.items);
+  const activeNavLabel = allNavItems.find(i => i.id === studioTab)?.label ?? 'Back Office';
+
+  const selectTab = (next: BackOfficeTab) => {
+    setStudioTab(next);
+    setMobileMenuOpen(false);
+  };
+
+  const checklist = [
+    {
+      done: Boolean(savedHandle),
+      label: 'Claim your unique LynK handle',
+      hint: savedHandle ? getPreviewHandleLabel(savedHandle) : 'Pick your public link URL',
+      actionLabel: savedHandle ? 'Edit handle' : 'Claim handle',
+      target: 'page' as BackOfficeTab
+    },
+    {
+      done: bio.links.some(l => Boolean(l.targetValue?.trim())),
+      label: 'Add your first live link',
+      hint: `${bio.links.length}/12 links configured`,
+      actionLabel: 'Manage links',
+      target: 'page' as BackOfficeTab
+    },
+    {
+      done: Boolean(savedHandle && published),
+      label: 'Publish your page & grab your QR code',
+      hint: published ? 'Visible to anyone with your link' : 'Currently saved as draft',
+      actionLabel: 'Open QR Code',
+      target: 'qrcode' as BackOfficeTab
+    },
+    {
+      done: storeEnabled && productCount > 0,
+      label: 'Optional: Launch your storefront',
+      hint: storeEnabled ? `${productCount} product(s) listed` : 'Sell products or enable COD',
+      actionLabel: 'Open Storefront',
+      target: 'storefront' as BackOfficeTab
+    }
+  ];
+
+  const renderSidebarBody = (mobile = false) => {
+    const collapsed = !mobile && sidebarCollapsed;
+    return (
+      <div className="flex flex-col h-full">
+        {/* Brand */}
+        <div
+          className={`h-16 px-4 flex items-center justify-between border-b border-white/[0.08] shrink-0 ${
+            collapsed ? 'justify-center px-2' : ''
+          }`}
+        >
+          {!collapsed ? (
+            <div className="flex items-center gap-2 min-w-0">
+              <BioHubWordmark size="xs" withIcon forceDefault />
+              <span className="text-[11px] font-semibold text-[#8a8a96] truncate">
+                Back Office
+              </span>
+            </div>
+          ) : (
+            <span className="w-8 h-8 rounded-lg bg-[#ff1717] text-white font-bold text-xs flex items-center justify-center">
+              L
+            </span>
+          )}
+          {mobile && (
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              className="p-1.5 rounded-lg text-[#9a9aa6] hover:text-white cursor-pointer"
+              aria-label="Close navigation menu"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Navigation Groups */}
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5" aria-label="Account Back Office">
+          {navGroups.map(group => (
+            <div key={group.heading} className="space-y-1">
+              {!collapsed && (
+                <div className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#747482]">
+                  {group.heading}
+                </div>
+              )}
+              {group.items.map(item => {
+                const Icon = item.icon;
+                const active = studioTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={collapsed ? item.label : undefined}
+                    onClick={() => selectTab(item.id)}
+                    className={`w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                      collapsed ? 'justify-center px-0' : ''
+                    } ${
+                      active
+                        ? 'bg-white text-[#0a0a0f]'
+                        : 'text-[#a8a8b5] hover:bg-white/[0.06] hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    {!collapsed && <span className="truncate">{item.label}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+
+          {/* Site Owner Shortcuts (only visible to verified global admins) */}
+          {isAdmin && (onOpenSiteAdmin || onOpenSuperAdmin) && (
+            <div className="space-y-1 pt-3 border-t border-white/[0.07]">
+              {!collapsed && (
+                <div className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#ffcc00]/80">
+                  Platform Admin
+                </div>
+              )}
+              {onOpenSiteAdmin && (
+                <button
+                  type="button"
+                  title={collapsed ? 'Global Site Admin' : undefined}
+                  onClick={onOpenSiteAdmin}
+                  className={`w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-[#d4d4df] hover:bg-white/[0.06] hover:text-white cursor-pointer ${
+                    collapsed ? 'justify-center px-0' : ''
+                  }`}
+                >
+                  <Shield className="w-4 h-4 shrink-0 text-[#ff3b3b]" />
+                  {!collapsed && <span className="truncate">Global Site Admin</span>}
+                </button>
+              )}
+              {onOpenSuperAdmin && (
+                <button
+                  type="button"
+                  title={collapsed ? 'Super Admin Panel' : undefined}
+                  onClick={onOpenSuperAdmin}
+                  className={`w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-[#ffcc00] hover:bg-white/[0.06] cursor-pointer ${
+                    collapsed ? 'justify-center px-0' : ''
+                  }`}
+                >
+                  <Crown className="w-4 h-4 shrink-0" />
+                  {!collapsed && <span className="truncate">Super Admin</span>}
+                </button>
+              )}
+            </div>
+          )}
+        </nav>
+
+        {/* Bottom User Card + Collapse */}
+        <div className="p-3 border-t border-white/[0.08] space-y-2 shrink-0">
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={() => selectTab('account')}
+              className="w-full flex items-center gap-2.5 p-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.06] text-left cursor-pointer"
+            >
+              <div className="w-8 h-8 rounded-lg bg-[#1a1a24] border border-white/[0.1] overflow-hidden flex items-center justify-center shrink-0">
+                {user.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt={user.displayName || 'Account'}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="text-xs font-bold text-white">{initials}</span>
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-white truncate">
+                  {user.displayName || user.email?.split('@')[0] || 'Account'}
+                </div>
+                <div className="text-[10px] text-[#9a9aa6] truncate">{effectivePlanLabel}</div>
+              </div>
+            </button>
+          )}
+
+          <div className={`flex items-center gap-1.5 ${collapsed ? 'flex-col' : ''}`}>
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-[#b4b4c0] hover:text-white cursor-pointer shrink-0"
+              title="Back to site"
+              className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] text-xs font-medium text-[#b8b8c4] hover:text-white cursor-pointer ${
+                collapsed ? 'w-full' : 'flex-1'
+              }`}
             >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Account</span>
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+              {!collapsed && <span>Back to site</span>}
             </button>
-            <span className="text-white/20">/</span>
-            <h1 className="font-['Bricolage_Grotesque',sans-serif] text-base sm:text-lg font-bold text-white truncate">
-              My LynK Page
-            </h1>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {savedHandle && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyLink()}
-                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-medium text-white cursor-pointer"
-                >
-                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copied ? 'Copied' : 'Copy link'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenLiveHandle(savedHandle)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-medium text-white cursor-pointer"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">View live</span>
-                </button>
-              </>
+            {!mobile && (
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed(v => !v)}
+                className="p-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] text-[#9a9aa6] hover:text-white cursor-pointer shrink-0"
+                aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              >
+                {collapsed ? (
+                  <PanelLeftOpen className="w-3.5 h-3.5" />
+                ) : (
+                  <PanelLeftClose className="w-3.5 h-3.5" />
+                )}
+              </button>
             )}
           </div>
         </div>
-      </header>
+      </div>
+    );
+  };
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-20">
-        {loading ? (
-          <div className="py-20 text-center text-sm text-[#9a9aa6]">Loading your page studio…</div>
-        ) : (
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-            {/* Editor Form */}
-            <form onSubmit={e => void handleSave(e)} className="xl:col-span-7 space-y-5">
-              {/* Unique Handle Card */}
-              <div className={cardCls}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
-                      Your personalized link
-                    </h2>
-                    <p className="text-xs text-[#9a9aa6] mt-0.5">
-                      Claim a unique handle. Ready for <span className="text-white">{PUBLIC_HANDLE_DOMAIN}/username</span> and works right now on this app URL.
-                    </p>
-                  </div>
+  const renderNeedHandleCard = (purpose: string) => (
+    <div className={`${cardCls} max-w-xl`}>
+      <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
+        Claim your handle first
+      </h2>
+      <p className="text-xs text-[#9a9aa6] leading-relaxed">
+        Save your personalized handle on <strong className="text-white">Page &amp; Handle</strong> first to unlock {purpose}.
+      </p>
+      <button
+        type="button"
+        onClick={() => selectTab('page')}
+        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#ff1717] hover:bg-[#e01212] text-xs font-semibold text-white cursor-pointer"
+      >
+        <span>Go to Page &amp; Handle</span>
+        <ArrowRight className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#06060a] text-white font-['Inter',system-ui,sans-serif] flex">
+      {/* Desktop Sidebar */}
+      <aside
+        className={`hidden lg:flex flex-col shrink-0 sticky top-0 h-screen bg-[#09090f] border-r border-white/[0.08] transition-all duration-200 ${
+          sidebarCollapsed ? 'w-[68px]' : 'w-[248px]'
+        }`}
+      >
+        {renderSidebarBody(false)}
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <button
+            type="button"
+            aria-label="Close menu backdrop"
+            onClick={() => setMobileMenuOpen(false)}
+            className="fixed inset-0 bg-black/70 backdrop-blur-sm"
+          />
+          <aside className="relative w-[264px] max-w-[82vw] h-full bg-[#09090f] border-r border-white/[0.1] shadow-2xl z-10">
+            {renderSidebarBody(true)}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Header */}
+        <header className="sticky top-0 z-30 h-16 bg-[#07070c]/92 backdrop-blur-xl border-b border-white/[0.08]">
+          <div className="px-4 sm:px-6 h-full flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="lg:hidden p-2 -ml-2 rounded-lg text-[#b4b4c0] hover:text-white hover:bg-white/[0.06] cursor-pointer"
+                aria-label="Open navigation menu"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <div className="min-w-0">
+                <h1 className="font-['Bricolage_Grotesque',sans-serif] text-base sm:text-lg font-bold text-white truncate">
+                  {activeNavLabel}
+                </h1>
+                <p className="hidden sm:block text-[11px] text-[#8a8a96] truncate">
+                  {savedHandle ? getPreviewHandleLabel(savedHandle) : user.email}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {savedHandle && (
+                <>
                   <button
                     type="button"
-                    onClick={() => setPublished(v => !v)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition-colors ${
-                      published
-                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                        : 'bg-white/[0.05] border-white/[0.12] text-[#a8a8b5]'
-                    }`}
+                    onClick={() => void handleCopyLink()}
+                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-medium text-white cursor-pointer"
                   >
-                    {published ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                    <span>{published ? 'Published' : 'Draft'}</span>
+                    {copied ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copied ? 'Copied' : 'Copy link'}</span>
                   </button>
-                </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenLiveHandle(savedHandle)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#ff1717] hover:bg-[#e01212] text-xs font-semibold text-white cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">View live</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </header>
 
-                <div>
-                  <label className={labelCls}>Username handle</label>
-                  <div className="flex items-center rounded-xl bg-[#07070b] border border-white/[0.12] focus-within:border-[#ff1717] overflow-hidden">
-                    <span className="pl-3.5 pr-1 text-sm text-[#8a8a96] select-none whitespace-nowrap">
-                      {PUBLIC_HANDLE_DOMAIN}/
-                    </span>
-                    <input
-                      required
-                      maxLength={30}
-                      value={handleInput}
-                      onChange={e => setHandleInput(normalizeHandle(e.target.value))}
-                      placeholder="yourname"
-                      className="flex-1 py-2.5 pr-3.5 bg-transparent text-sm text-white font-medium focus:outline-none placeholder:text-[#555562]"
-                    />
-                  </div>
-                  {availability.message && (
-                    <p
-                      className={`mt-1.5 text-xs ${
-                        availability.status === 'available' || availability.status === 'yours'
-                          ? 'text-emerald-400'
-                          : availability.status === 'checking'
-                          ? 'text-[#9a9aa6]'
-                          : 'text-red-400'
-                      }`}
-                    >
-                      {availability.message}
-                    </p>
-                  )}
-                  {savedHandle && (
-                    <p className="mt-2 text-[11px] text-[#9a9aa6] break-all">
-                      Live link now:{' '}
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-6 pb-20 space-y-6">
+          {/* Email Verification Gate Banner (Email/Password unverified users) */}
+          {!user.emailVerified && (
+            <div className="rounded-2xl bg-[#181307] border border-[#ffcc00]/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-[#ffcc00]">
+                  Verify your email to save changes
+                </p>
+                <p className="text-xs text-[#d4d4dc] leading-relaxed">
+                  We sent a confirmation link to <strong className="text-white">{user.email}</strong>. Verify your inbox to claim your handle, publish pages, and manage orders.
+                </p>
+                {verifyMsg && <p className="text-xs text-emerald-300">{verifyMsg}</p>}
+                {verifyError && <p className="text-xs text-red-300">{verifyError}</p>}
+              </div>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleResendVerification()}
+                  className="px-3.5 py-2 rounded-lg border border-[#ffcc00]/50 text-xs font-semibold text-[#ffcc00] hover:bg-[#ffcc00]/10 cursor-pointer"
+                >
+                  Resend link
+                </button>
+                <button
+                  type="button"
+                  disabled={checkingVerify}
+                  onClick={() => void handleRefreshVerification()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/[0.1] hover:bg-white/[0.16] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${checkingVerify ? 'animate-spin' : ''}`} />
+                  <span>I&apos;ve verified</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {loading ? (
+            <div className="py-20 text-center text-sm text-[#9a9aa6]">
+              Loading your LynK Back Office…
+            </div>
+          ) : studioTab === 'overview' ? (
+            <div className="space-y-6">
+              {/* Welcome & Share Bar */}
+              <div className="rounded-2xl bg-[#0e0e14] border border-white/[0.08] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <h2 className="font-['Bricolage_Grotesque',sans-serif] text-xl font-bold text-white">
+                    Welcome back, {bio.displayName || user.displayName || user.email?.split('@')[0] || 'Creator'}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-[#9a9aa6]">
+                    Manage your LynK page, storefront, orders, QR code, and account settings in one place.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2 shrink-0">
+                  {savedHandle ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyLink()}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-white cursor-pointer"
+                      >
+                        {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copied ? 'Link copied' : 'Copy live link'}</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => onOpenLiveHandle(savedHandle)}
-                        className="text-white underline underline-offset-2 hover:text-[#ff4d4d] cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#ff1717] hover:bg-[#e01212] text-xs font-semibold text-white cursor-pointer"
                       >
-                        {getLiveHandleUrl(savedHandle)}
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Open /{savedHandle}</span>
                       </button>
-                    </p>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => selectTab('page')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#ff1717] hover:bg-[#e01212] text-xs font-semibold text-white cursor-pointer"
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      <span>Claim your handle</span>
+                    </button>
                   )}
                 </div>
               </div>
 
-              {/* Template Picker */}
-              <div className={cardCls}>
-                <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
-                  Card template
-                </h2>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {BIO_TEMPLATES.slice(0, 9).map(tpl => {
-                    const active = bio.templateId === tpl.id;
-                    return (
-                      <button
-                        key={tpl.id}
-                        type="button"
-                        onClick={() =>
-                          setBio(prev => ({ ...prev, templateId: tpl.id as BioTemplateId }))
-                        }
-                        className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-[#ff1717]/15 border-[#ff1717] text-white'
-                            : 'bg-[#07070b] border-white/[0.08] text-[#b4b4c0] hover:border-white/25 hover:text-white'
-                        }`}
-                      >
-                        <div className="text-xs font-semibold truncate">{tpl.name}</div>
-                        <div className="text-[10px] text-[#8a8a96] truncate">{tpl.category}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Profile Details */}
-              <div className={cardCls}>
-                <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
-                  Profile &amp; bio
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className={labelCls}>Display name</label>
-                    <input
-                      maxLength={80}
-                      className={inputCls}
-                      value={bio.displayName}
-                      onChange={e => setBio(prev => ({ ...prev, displayName: e.target.value }))}
-                      placeholder="Your name"
-                    />
+              {/* KPI Strip */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="rounded-2xl bg-[#0e0e14] border border-white/[0.08] p-4 space-y-1.5">
+                  <div className="text-[11px] font-medium text-[#8a8a96]">Page status</div>
+                  <div className="font-['Bricolage_Grotesque',sans-serif] text-2xl font-bold text-white">
+                    {!savedHandle ? 'Unclaimed' : published ? 'Live' : 'Draft'}
                   </div>
-                  <div>
-                    <label className={labelCls}>Roles (separate with ·)</label>
-                    <input
-                      maxLength={120}
-                      className={inputCls}
-                      value={bio.roles}
-                      onChange={e => setBio(prev => ({ ...prev, roles: e.target.value }))}
-                      placeholder="Creator · Builder · Founder"
-                    />
+                  <div className="text-[11px] text-[#9a9aa6] truncate">
+                    {savedHandle ? `/${savedHandle}` : 'No handle yet'}
                   </div>
                 </div>
-                <div>
-                  <label className={labelCls}>Short bio</label>
-                  <textarea
-                    rows={2}
-                    maxLength={220}
-                    className={inputCls}
-                    value={bio.tagline}
-                    onChange={e => setBio(prev => ({ ...prev, tagline: e.target.value }))}
-                    placeholder="What you do and how people can work with you."
-                  />
-                </div>
-                <div>
-                  <label className={labelCls}>Avatar image URL</label>
-                  <input
-                    maxLength={2000}
-                    className={inputCls}
-                    value={bio.avatarUrl}
-                    onChange={e => setBio(prev => ({ ...prev, avatarUrl: e.target.value }))}
-                    placeholder="https://..."
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className={labelCls}>Primary button label</label>
-                    <input
-                      maxLength={60}
-                      className={inputCls}
-                      value={bio.whatsappLabel}
-                      onChange={e => setBio(prev => ({ ...prev, whatsappLabel: e.target.value }))}
-                      placeholder="Chat on WhatsApp"
-                    />
+                <div className="rounded-2xl bg-[#0e0e14] border border-white/[0.08] p-4 space-y-1.5">
+                  <div className="text-[11px] font-medium text-[#8a8a96]">Bio links</div>
+                  <div className="font-['Bricolage_Grotesque',sans-serif] text-2xl font-bold text-white tabular-nums">
+                    {bio.links.length}
                   </div>
-                  <div>
-                    <label className={labelCls}>Primary button URL</label>
-                    <input
-                      maxLength={500}
-                      className={inputCls}
-                      value={bio.whatsappUrl}
-                      onChange={e => setBio(prev => ({ ...prev, whatsappUrl: e.target.value }))}
-                      placeholder="https://wa.me/..."
-                    />
+                  <div className="text-[11px] text-[#9a9aa6]">Up to 12 links</div>
+                </div>
+                <div className="rounded-2xl bg-[#0e0e14] border border-white/[0.08] p-4 space-y-1.5">
+                  <div className="text-[11px] font-medium text-[#8a8a96]">Store products</div>
+                  <div className="font-['Bricolage_Grotesque',sans-serif] text-2xl font-bold text-white tabular-nums">
+                    {savedHandle && statsLoaded ? productCount : '—'}
+                  </div>
+                  <div className="text-[11px] text-[#9a9aa6]">
+                    {storeEnabled ? 'Shop visible' : 'Shop hidden'}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-[#0e0e14] border border-white/[0.08] p-4 space-y-1.5">
+                  <div className="text-[11px] font-medium text-[#8a8a96]">Orders</div>
+                  <div className="font-['Bricolage_Grotesque',sans-serif] text-2xl font-bold text-white tabular-nums">
+                    {savedHandle && statsLoaded ? orderStats.total : '—'}
+                  </div>
+                  <div className="text-[11px] text-[#9a9aa6]">
+                    {savedHandle && statsLoaded
+                      ? `${orderStats.paid} paid · ${orderStats.pending} open`
+                      : 'Private inbox'}
                   </div>
                 </div>
               </div>
 
-              {/* Social Links */}
-              <div className={cardCls}>
-                <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
-                  Social links
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  {(['instagram', 'tiktok', 'whatsapp', 'github'] as const).map(key => (
-                    <div key={key}>
-                      <label className={`${labelCls} capitalize`}>{key}</label>
-                      <input
-                        maxLength={400}
-                        className={inputCls}
-                        value={bio.socials[key]}
-                        onChange={e =>
-                          setBio(prev => ({
-                            ...prev,
-                            socials: { ...prev.socials, [key]: e.target.value }
-                          }))
-                        }
-                        placeholder={`https://${key === 'whatsapp' ? 'wa.me/...' : `${key}.com/...`}`}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Action Links */}
-              <div className={cardCls}>
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
-                    Links ({bio.links.length}/12)
-                  </h2>
-                  <button
-                    type="button"
-                    disabled={bio.links.length >= 12}
-                    onClick={addLink}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-white cursor-pointer disabled:opacity-40"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add link</span>
-                  </button>
-                </div>
-
-                <div className="space-y-3">
-                  {bio.links.map((link, idx) => (
-                    <div
-                      key={link.id || idx}
-                      className="rounded-xl bg-[#07070b] border border-white/[0.08] p-3.5 space-y-2.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-medium text-[#8a8a96]">
-                          Link {idx + 1}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={idx === 0}
-                            onClick={() => moveLink(idx, -1)}
-                            className="p-1 rounded text-[#9a9aa6] hover:text-white cursor-pointer disabled:opacity-30"
-                            aria-label="Move up"
+              {/* Setup Checklist & Quick Jump */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                <div className="lg:col-span-7 rounded-2xl bg-[#0e0e14] border border-white/[0.08] p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
+                      Account setup checklist
+                    </h3>
+                    <span className="text-xs text-[#9a9aa6] tabular-nums">
+                      {checklist.filter(c => c.done).length}/{checklist.length} complete
+                    </span>
+                  </div>
+                  <div className="divide-y divide-white/[0.06]">
+                    {checklist.map(item => (
+                      <div key={item.label} className="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <span
+                            className={`mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 border ${
+                              item.done
+                                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                                : 'bg-white/[0.03] border-white/[0.15] text-transparent'
+                            }`}
                           >
-                            <ArrowUp className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={idx === bio.links.length - 1}
-                            onClick={() => moveLink(idx, 1)}
-                            className="p-1 rounded text-[#9a9aa6] hover:text-white cursor-pointer disabled:opacity-30"
-                            aria-label="Move down"
-                          >
-                            <ArrowDown className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => removeLink(idx)}
-                            className="p-1 rounded text-[#9a9aa6] hover:text-red-400 cursor-pointer"
-                            aria-label="Remove link"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                            <Check className="w-3 h-3" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className={`text-xs sm:text-sm font-medium ${item.done ? 'text-[#d4d4df]' : 'text-white'}`}>
+                              {item.label}
+                            </div>
+                            <div className="text-[11px] text-[#8a8a96] truncate">{item.hint}</div>
+                          </div>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => selectTab(item.target)}
+                          className="shrink-0 px-3 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] text-[11px] font-semibold text-white cursor-pointer"
+                        >
+                          {item.actionLabel}
+                        </button>
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <input
-                          maxLength={80}
-                          className={`${inputCls} py-2 text-xs`}
-                          value={link.title}
-                          onChange={e => updateLink(idx, { title: e.target.value })}
-                          placeholder="Title"
-                        />
-                        <input
-                          maxLength={120}
-                          className={`${inputCls} py-2 text-xs`}
-                          value={link.subtitle}
-                          onChange={e => updateLink(idx, { subtitle: e.target.value })}
-                          placeholder="Short subtitle (optional)"
-                        />
-                      </div>
-                      <input
-                        maxLength={600}
-                        className={`${inputCls} py-2 text-xs`}
-                        value={link.targetValue}
-                        onChange={e =>
-                          updateLink(idx, { targetType: 'url', targetValue: e.target.value })
-                        }
-                        placeholder="https://example.com"
-                      />
-                    </div>
-                  ))}
+                    ))}
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 rounded-2xl bg-[#0e0e14] border border-white/[0.08] p-5 space-y-3">
+                  <h3 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
+                    Quick actions
+                  </h3>
+                  <div className="grid grid-cols-1 gap-2">
+                    {[
+                      {
+                        tab: 'page' as BackOfficeTab,
+                        icon: Link2,
+                        title: 'Customize Page & Handle',
+                        desc: 'Pick a template, banner, bio, and links.'
+                      },
+                      {
+                        tab: 'storefront' as BackOfficeTab,
+                        icon: ShoppingBag,
+                        title: 'Manage Storefront',
+                        desc: 'Add products, images, and COD options.'
+                      },
+                      {
+                        tab: 'orders' as BackOfficeTab,
+                        icon: Package,
+                        title: 'Orders & Payment Gateways',
+                        desc: 'Review orders and configure payouts.'
+                      },
+                      {
+                        tab: 'qrcode' as BackOfficeTab,
+                        icon: QrCode,
+                        title: 'Download QR Code',
+                        desc: 'Export print-ready PNG or SVG for your link.'
+                      },
+                      {
+                        tab: 'account' as BackOfficeTab,
+                        icon: Settings,
+                        title: 'Account & Plan',
+                        desc: `Current plan: ${effectivePlanLabel}`
+                      }
+                    ].map(action => {
+                      const Icon = action.icon;
+                      return (
+                        <button
+                          key={action.tab}
+                          type="button"
+                          onClick={() => selectTab(action.tab)}
+                          className="w-full flex items-center gap-3 p-3 rounded-xl bg-[#07070b] hover:bg-white/[0.05] border border-white/[0.06] text-left transition-colors cursor-pointer"
+                        >
+                          <span className="w-9 h-9 rounded-lg bg-white/[0.05] flex items-center justify-center shrink-0">
+                            <Icon className="w-4 h-4 text-[#ff3b3b]" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-xs font-semibold text-white">
+                              {action.title}
+                            </span>
+                            <span className="block text-[11px] text-[#8a8a96] truncate">
+                              {action.desc}
+                            </span>
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5 text-[#6f6f7d] shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
+            </div>
+          ) : studioTab === 'storefront' ? (
+            !savedHandle ? (
+              renderNeedHandleCard('your personal storefront catalog')
+            ) : (
+              <div className="space-y-5">
+                <div className={cardCls}>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
+                        Personal storefront visibility
+                      </h2>
+                      <p className="text-xs text-[#9a9aa6] mt-0.5">
+                        Show a <strong className="text-white">Shop</strong> tab on your public page ({PUBLIC_HANDLE_DOMAIN}/{savedHandle}).
+                      </p>
+                    </div>
+                    <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-white cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={storeEnabled}
+                        onChange={e => setStoreEnabled(e.target.checked)}
+                        className="w-4 h-4 accent-[#ff1717] rounded cursor-pointer"
+                      />
+                      <span>{storeEnabled ? 'Storefront enabled' : 'Storefront hidden'}</span>
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/[0.07]">
+                    <div>
+                      <label className={labelCls}>Shop heading</label>
+                      <input
+                        maxLength={100}
+                        value={storeTitle}
+                        onChange={e => setStoreTitle(e.target.value)}
+                        placeholder="Shop my essentials"
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Shop subtitle</label>
+                      <input
+                        maxLength={200}
+                        value={storeSubtitle}
+                        onChange={e => setStoreSubtitle(e.target.value)}
+                        placeholder="Direct checkout or cash on delivery where enabled."
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+                  {statusMsg && (
+                    <p
+                      className={`text-xs ${
+                        statusMsg.type === 'ok' ? 'text-emerald-300' : 'text-red-300'
+                      }`}
+                    >
+                      {statusMsg.text}
+                    </p>
+                  )}
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={e => void handleSave(e as unknown as React.FormEvent)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white text-[#0a0a0f] hover:bg-white/90 text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{saving ? 'Saving…' : 'Save shop settings'}</span>
+                    </button>
+                  </div>
+                </div>
 
-              {statusMsg && (
+                <AdminStorefrontSection
+                  websiteConfig={{
+                    ...DEFAULT_SITE_CONFIG.website,
+                    mode: 'storefront',
+                    storefrontTitle: storeTitle,
+                    storefrontSubtitle: storeSubtitle
+                  }}
+                  onChangeWebsite={() => {}}
+                  actorUid={user.uid}
+                  actorEmail={user.email || ''}
+                  ownerUid={user.uid}
+                />
+              </div>
+            )
+          ) : studioTab === 'orders' ? (
+            !savedHandle ? (
+              renderNeedHandleCard('your private orders inbox and payment settings')
+            ) : (
+              <AdminOrdersView
+                actorUid={user.uid}
+                actorEmail={user.email || ''}
+                ownerUid={user.uid}
+              />
+            )
+          ) : studioTab === 'qrcode' ? (
+            !savedHandle ? (
+              renderNeedHandleCard('a custom QR code linked to your personal LynK URL')
+            ) : (
+              <AdminQRCodeSection
+                displayName={bio.displayName || user.displayName || savedHandle}
+                brandName="LynK"
+                whatsappUrl={bio.whatsappUrl}
+                defaultUrl={getLiveHandleUrl(savedHandle)}
+              />
+            )
+          ) : studioTab === 'account' ? (
+            <div className="space-y-5 max-w-3xl">
+              {acctNotice && (
                 <div
-                  role={statusMsg.type === 'err' ? 'alert' : 'status'}
+                  role={acctNotice.type === 'err' ? 'alert' : 'status'}
                   className={`rounded-xl border px-4 py-3 text-xs sm:text-sm flex items-center gap-2 ${
-                    statusMsg.type === 'ok'
+                    acctNotice.type === 'ok'
                       ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
                       : 'bg-red-500/10 border-red-500/35 text-red-200'
                   }`}
                 >
-                  {statusMsg.type === 'ok' && <CheckCircle className="w-4 h-4 shrink-0" />}
-                  <span>{statusMsg.text}</span>
+                  {acctNotice.type === 'ok' ? (
+                    <CheckCircle className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{acctNotice.text}</span>
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={saving || availability.status === 'taken' || availability.status === 'invalid'}
-                className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-6 rounded-xl bg-[#ff1717] hover:bg-[#e01212] text-sm font-bold text-white transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <Save className="w-4 h-4" />
-                <span>{saving ? 'Saving page…' : savedHandle ? 'Save & update live page' : 'Claim handle & publish page'}</span>
-              </button>
-            </form>
+              {/* Identity & Avatar */}
+              <form onSubmit={e => void handleSaveAccountProfile(e)} className={cardCls}>
+                <div className="border-b border-white/[0.06] pb-3">
+                  <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
+                    Account profile
+                  </h2>
+                  <p className="text-xs text-[#9a9aa6] mt-0.5">
+                    Update your login display name and avatar across your LynK account.
+                  </p>
+                </div>
 
-            {/* Live Preview */}
-            <aside className="xl:col-span-5 xl:sticky xl:top-24 flex flex-col items-center gap-3">
-              <div className="text-xs text-[#9a9aa6]">
-                Live preview · <span className="text-white">{getPreviewHandleLabel(handleInput)}</span>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                  <div className="w-16 h-16 rounded-2xl bg-[#161620] border border-white/[0.1] overflow-hidden flex items-center justify-center shrink-0">
+                    {acctPhotoUrl ? (
+                      <img
+                        src={acctPhotoUrl}
+                        alt={acctDisplayName || 'Avatar'}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="font-bold text-lg text-white">{initials || <UserIcon className="w-6 h-6 text-[#9a9aa6]" />}</span>
+                    )}
+                  </div>
+                  <div className="flex-1 space-y-2 min-w-0">
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        ref={avatarFileRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handleAvatarUpload}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingAvatar}
+                        onClick={() => avatarFileRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{uploadingAvatar ? 'Uploading…' : 'Upload photo'}</span>
+                      </button>
+                      {acctPhotoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setAcctPhotoUrl('')}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-white/[0.1] text-xs text-[#b4b4c0] hover:text-red-300 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove</span>
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="url"
+                      value={acctPhotoUrl}
+                      onChange={e => setAcctPhotoUrl(e.target.value)}
+                      placeholder="Or paste an https:// image URL"
+                      className={inputCls}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className={labelCls}>Display name</label>
+                    <input
+                      required
+                      maxLength={USER_CONSTRAINTS.displayNameMax}
+                      value={acctDisplayName}
+                      onChange={e => setAcctDisplayName(e.target.value)}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Email address</label>
+                    <input
+                      readOnly
+                      value={user.email || ''}
+                      className={`${inputCls} opacity-70 cursor-not-allowed`}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={savingAccount}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white text-[#0a0a0f] hover:bg-white/90 text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingAccount ? 'Saving…' : 'Save account profile'}</span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Plan & Billing */}
+              <div className={cardCls}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
+                      Subscription plan
+                    </h2>
+                    <p className="text-xs text-[#9a9aa6] mt-0.5">
+                      {isPaidUser || userPlan === 'pro' || userPlan === 'agency'
+                        ? 'Your account unlocks paid features including custom banner image settings with opacity and crop controls.'
+                        : 'Free includes your LynK page, unique handle, QR code, storefront, and orders inbox. Upgrade to Pro for top banner customization and branding.'}
+                    </p>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-xs font-bold ${
+                      isPaidUser || userPlan === 'pro' || userPlan === 'agency'
+                        ? 'text-[#ffcc00]'
+                        : 'text-white'
+                    }`}
+                  >
+                    {(isPaidUser || userPlan === 'pro' || userPlan === 'agency') && (
+                      <Crown className="w-3.5 h-3.5" />
+                    )}
+                    <span>{effectivePlanLabel}</span>
+                  </span>
+                </div>
+
+                {!isPaidUser && userPlan !== 'pro' && userPlan !== 'agency' && (
+                  <div className="flex flex-wrap gap-2.5 pt-1">
+                    {user.emailVerified && (
+                      <button
+                        type="button"
+                        disabled={requestingPro || proRequested}
+                        onClick={() => void handleRequestProUpgrade()}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#ffcc00] hover:bg-[#ffd633] text-[#111114] text-xs font-bold cursor-pointer disabled:opacity-60"
+                      >
+                        <Crown className="w-3.5 h-3.5" />
+                        <span>
+                          {proRequested
+                            ? 'Upgrade request sent'
+                            : requestingPro
+                            ? 'Sending…'
+                            : 'Request Pro upgrade'}
+                        </span>
+                      </button>
+                    )}
+                    {onRequestUpgrade && (
+                      <button
+                        type="button"
+                        onClick={onRequestUpgrade}
+                        className="px-4 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-white cursor-pointer"
+                      >
+                        View plans &amp; pricing
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
-              <div className="w-full flex justify-center rounded-3xl bg-[#040406] border border-white/[0.08] p-4 sm:p-6">
-                <BioCardRenderer
-                  bio={bio}
-                  isSignedIn
-                  copiedLink={false}
-                  roleParts={roleParts}
-                  socialIcons={socialIcons}
-                  onOpenAccount={() => {}}
-                  onShare={() => void handleCopyLink()}
-                  onLinkClick={() => {}}
-                  onOpenFeatured={() => {}}
-                  getLinkIcon={() => <Link2 className="w-[17px] h-[17px] text-white" />}
+
+              {/* Security & Session */}
+              <div className={cardCls}>
+                <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
+                  Security &amp; sign-in
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="rounded-xl bg-[#07070b] border border-white/[0.07] p-3">
+                    <div className="text-[#8a8a96]">Sign-in method</div>
+                    <div className="text-white font-semibold mt-0.5">{providerLabels}</div>
+                  </div>
+                  <div className="rounded-xl bg-[#07070b] border border-white/[0.07] p-3">
+                    <div className="text-[#8a8a96]">Email verification</div>
+                    <div
+                      className={`font-semibold mt-0.5 ${
+                        user.emailVerified ? 'text-emerald-300' : 'text-[#ffcc00]'
+                      }`}
+                    >
+                      {user.emailVerified ? 'Verified' : 'Pending verification'}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2.5 pt-1">
+                  {hasPasswordProvider && (
+                    <button
+                      type="button"
+                      disabled={sendingReset}
+                      onClick={() => void handleAccountPasswordReset()}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>{sendingReset ? 'Sending…' : 'Send password reset email'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleSignOut()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-red-500/35 text-xs font-semibold text-red-200 hover:bg-red-500/10 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sign out</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* Page & Handle Editor */
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+              <form onSubmit={e => void handleSave(e)} className="xl:col-span-7 space-y-5">
+                {/* Unique Handle Card */}
+                <div className={cardCls}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
+                        Your personalized link
+                      </h2>
+                      <p className="text-xs text-[#9a9aa6] mt-0.5">
+                        Claim a unique handle. Ready for{' '}
+                        <span className="text-white">{PUBLIC_HANDLE_DOMAIN}/username</span> and works right now on this app URL.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPublished(v => !v)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition-colors ${
+                        published
+                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                          : 'bg-white/[0.05] border-white/[0.12] text-[#a8a8b5]'
+                      }`}
+                    >
+                      {published ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                      <span>{published ? 'Published' : 'Draft'}</span>
+                    </button>
+                  </div>
+
+                  <div>
+                    <label className={labelCls}>Username handle</label>
+                    <div className="flex items-center rounded-xl bg-[#07070b] border border-white/[0.12] focus-within:border-[#ff1717] overflow-hidden">
+                      <span className="pl-3.5 pr-1 text-sm text-[#8a8a96] select-none whitespace-nowrap">
+                        {PUBLIC_HANDLE_DOMAIN}/
+                      </span>
+                      <input
+                        required
+                        maxLength={30}
+                        value={handleInput}
+                        onChange={e => setHandleInput(normalizeHandle(e.target.value))}
+                        placeholder="yourname"
+                        className="flex-1 py-2.5 pr-3.5 bg-transparent text-sm text-white font-medium focus:outline-none placeholder:text-[#555562]"
+                      />
+                    </div>
+                    {availability.message && (
+                      <p
+                        className={`mt-1.5 text-xs ${
+                          availability.status === 'available' || availability.status === 'yours'
+                            ? 'text-emerald-400'
+                            : availability.status === 'checking'
+                            ? 'text-[#9a9aa6]'
+                            : 'text-red-400'
+                        }`}
+                      >
+                        {availability.message}
+                      </p>
+                    )}
+                    {savedHandle && (
+                      <p className="mt-2 text-[11px] text-[#9a9aa6] break-all">
+                        Live link now:{' '}
+                        <button
+                          type="button"
+                          onClick={() => onOpenLiveHandle(savedHandle)}
+                          className="text-white underline underline-offset-2 hover:text-[#ff4d4d] cursor-pointer"
+                        >
+                          {getLiveHandleUrl(savedHandle)}
+                        </button>
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Template Picker (all 12 templates) */}
+                <div className={cardCls}>
+                  <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
+                    Card template
+                  </h2>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {BIO_TEMPLATES.map(tpl => {
+                      const active = bio.templateId === tpl.id;
+                      return (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          onClick={() =>
+                            setBio(prev => ({ ...prev, templateId: tpl.id as BioTemplateId }))
+                          }
+                          className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#ff1717]/15 border-[#ff1717] text-white'
+                              : 'bg-[#07070b] border-white/[0.08] text-[#b4b4c0] hover:border-white/25 hover:text-white'
+                          }`}
+                        >
+                          <div className="text-xs font-semibold truncate">{tpl.name}</div>
+                          <div className="text-[10px] text-[#8a8a96] truncate">{tpl.category}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Paid Top Banner Image with Opacity & Crop */}
+                <BioBannerControls
+                  banner={bio.banner}
+                  isPaidUser={isPaidUser}
+                  isAdmin={isAdmin}
+                  storagePrefix={`user-banners/${user.uid}`}
+                  onChange={next => setBio(prev => ({ ...prev, banner: next }))}
+                  onRequestUpgrade={onRequestUpgrade}
                 />
-              </div>
-            </aside>
-          </div>
-        )}
+
+                {/* Profile Details */}
+                <div className={cardCls}>
+                  <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
+                    Profile &amp; bio
+                  </h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className={labelCls}>Display name</label>
+                      <input
+                        maxLength={80}
+                        className={inputCls}
+                        value={bio.displayName}
+                        onChange={e => setBio(prev => ({ ...prev, displayName: e.target.value }))}
+                        placeholder="Your name"
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Roles (separate with ·)</label>
+                      <input
+                        maxLength={120}
+                        className={inputCls}
+                        value={bio.roles}
+                        onChange={e => setBio(prev => ({ ...prev, roles: e.target.value }))}
+                        placeholder="Creator · Builder · Founder"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className={labelCls}>Short bio</label>
+                    <textarea
+                      rows={2}
+                      maxLength={220}
+                      className={inputCls}
+                      value={bio.tagline}
+                      onChange={e => setBio(prev => ({ ...prev, tagline: e.target.value }))}
+                      placeholder="What you do and how people can work with you."
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Avatar image URL</label>
+                    <input
+                      maxLength={2000}
+                      className={inputCls}
+                      value={bio.avatarUrl}
+                      onChange={e => setBio(prev => ({ ...prev, avatarUrl: e.target.value }))}
+                      placeholder="https://..."
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className={labelCls}>Primary button label</label>
+                      <input
+                        maxLength={60}
+                        className={inputCls}
+                        value={bio.whatsappLabel}
+                        onChange={e => setBio(prev => ({ ...prev, whatsappLabel: e.target.value }))}
+                        placeholder="Chat on WhatsApp"
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Primary button URL</label>
+                      <input
+                        maxLength={500}
+                        className={inputCls}
+                        value={bio.whatsappUrl}
+                        onChange={e => setBio(prev => ({ ...prev, whatsappUrl: e.target.value }))}
+                        placeholder="https://wa.me/..."
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Social Links */}
+                <div className={cardCls}>
+                  <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
+                    Social links
+                  </h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    {(['instagram', 'tiktok', 'whatsapp', 'github'] as const).map(key => (
+                      <div key={key}>
+                        <label className={`${labelCls} capitalize`}>{key}</label>
+                        <input
+                          maxLength={400}
+                          className={inputCls}
+                          value={bio.socials[key]}
+                          onChange={e =>
+                            setBio(prev => ({
+                              ...prev,
+                              socials: { ...prev.socials, [key]: e.target.value }
+                            }))
+                          }
+                          placeholder={`https://${key === 'whatsapp' ? 'wa.me/...' : `${key}.com/...`}`}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Action Links */}
+                <div className={cardCls}>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
+                      Links ({bio.links.length}/12)
+                    </h2>
+                    <button
+                      type="button"
+                      disabled={bio.links.length >= 12}
+                      onClick={addLink}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-white cursor-pointer disabled:opacity-40"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add link</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-3">
+                    {bio.links.map((link, idx) => (
+                      <div
+                        key={link.id || idx}
+                        className="rounded-xl bg-[#07070b] border border-white/[0.08] p-3.5 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium text-[#8a8a96]">
+                            Link {idx + 1}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => moveLink(idx, -1)}
+                              className="p-1 rounded text-[#9a9aa6] hover:text-white cursor-pointer disabled:opacity-30"
+                              aria-label="Move up"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === bio.links.length - 1}
+                              onClick={() => moveLink(idx, 1)}
+                              className="p-1 rounded text-[#9a9aa6] hover:text-white cursor-pointer disabled:opacity-30"
+                              aria-label="Move down"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeLink(idx)}
+                              className="p-1 rounded text-[#9a9aa6] hover:text-red-400 cursor-pointer"
+                              aria-label="Remove link"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <input
+                            maxLength={80}
+                            className={`${inputCls} py-2 text-xs`}
+                            value={link.title}
+                            onChange={e => updateLink(idx, { title: e.target.value })}
+                            placeholder="Title"
+                          />
+                          <input
+                            maxLength={120}
+                            className={`${inputCls} py-2 text-xs`}
+                            value={link.subtitle}
+                            onChange={e => updateLink(idx, { subtitle: e.target.value })}
+                            placeholder="Short subtitle (optional)"
+                          />
+                        </div>
+                        <input
+                          maxLength={600}
+                          className={`${inputCls} py-2 text-xs`}
+                          value={link.targetValue}
+                          onChange={e =>
+                            updateLink(idx, { targetType: 'url', targetValue: e.target.value })
+                          }
+                          placeholder="https://example.com"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {statusMsg && (
+                  <div
+                    role={statusMsg.type === 'err' ? 'alert' : 'status'}
+                    className={`rounded-xl border px-4 py-3 text-xs sm:text-sm flex items-center gap-2 ${
+                      statusMsg.type === 'ok'
+                        ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
+                        : 'bg-red-500/10 border-red-500/35 text-red-200'
+                    }`}
+                  >
+                    {statusMsg.type === 'ok' && <CheckCircle className="w-4 h-4 shrink-0" />}
+                    <span>{statusMsg.text}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={saving || availability.status === 'taken' || availability.status === 'invalid'}
+                  className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-6 rounded-xl bg-[#ff1717] hover:bg-[#e01212] text-sm font-bold text-white transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>
+                    {saving
+                      ? 'Saving page…'
+                      : savedHandle
+                      ? 'Save & update live page'
+                      : 'Claim handle & publish page'}
+                  </span>
+                </button>
+              </form>
+
+              {/* Live Preview */}
+              <aside className="xl:col-span-5 xl:sticky xl:top-24 flex flex-col items-center gap-3">
+                <div className="text-xs text-[#9a9aa6]">
+                  Live preview · <span className="text-white">{getPreviewHandleLabel(handleInput)}</span>
+                </div>
+                <div className="w-full flex justify-center rounded-3xl bg-[#040406] border border-white/[0.08] p-4 sm:p-6">
+                  <BioCardRenderer
+                    bio={bio}
+                    isSignedIn
+                    copiedLink={false}
+                    roleParts={roleParts}
+                    socialIcons={socialIcons}
+                    onOpenAccount={() => {}}
+                    onShare={() => void handleCopyLink()}
+                    onLinkClick={() => {}}
+                    onOpenFeatured={() => {}}
+                    getLinkIcon={() => <Link2 className="w-[17px] h-[17px] text-white" />}
+                  />
+                </div>
+              </aside>
+            </div>
+          )}
+        </main>
       </div>
     </div>
   );

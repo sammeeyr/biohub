@@ -68,6 +68,8 @@ interface AdminOrdersViewProps {
   actorUid: string;
   actorEmail: string;
   onAuditAdded?: () => void;
+  /** When set, scopes orders & payment settings to `userPages/{ownerUid}`. */
+  ownerUid?: string;
 }
 
 const inputCls =
@@ -78,8 +80,25 @@ const labelCls = 'block text-xs font-medium text-[#b4b4c0] mb-1';
 export default function AdminOrdersView({
   actorUid,
   actorEmail,
-  onAuditAdded
+  onAuditAdded,
+  ownerUid
 }: AdminOrdersViewProps) {
+  const isCreatorScoped = Boolean(ownerUid);
+  const ordersPath = ownerUid ? `userPages/${ownerUid}/orders` : 'orders';
+  const settingsPath = ownerUid
+    ? `userPages/${ownerUid}/settings/payments`
+    : 'paymentSettings/live';
+  const ordersColRef = useMemo(
+    () => (ownerUid ? collection(db, 'userPages', ownerUid, 'orders') : collection(db, 'orders')),
+    [ownerUid]
+  );
+  const settingsDocRef = useMemo(
+    () =>
+      ownerUid
+        ? doc(db, 'userPages', ownerUid, 'settings', 'payments')
+        : doc(db, 'paymentSettings', 'live'),
+    [ownerUid]
+  );
   const [subTab, setSubTab] = useState<'orders' | 'payments'>('orders');
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [settings, setSettings] = useState<PaymentSettings>(DEFAULT_PAYMENT_SETTINGS);
@@ -126,8 +145,8 @@ export default function AdminOrdersView({
     setLoading(true);
     try {
       const [ordersSnap, settingsSnap] = await Promise.all([
-        getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(150))),
-        getDoc(doc(db, 'paymentSettings', 'live'))
+        getDocs(query(ordersColRef, orderBy('createdAt', 'desc'), limit(150))),
+        getDoc(settingsDocRef)
       ]);
 
       setOrders(
@@ -193,14 +212,14 @@ export default function AdminOrdersView({
     } catch (err) {
       notify('error', 'Could not load orders. Verify your admin access and connection.');
       try {
-        handleFirestoreError(err, OperationType.LIST, 'orders');
+        handleFirestoreError(err, OperationType.LIST, ordersPath);
       } catch {
         // Logged
       }
     } finally {
       setLoading(false);
     }
-  }, [notify]);
+  }, [notify, ordersColRef, settingsDocRef, ordersPath]);
 
   useEffect(() => {
     void loadData();
@@ -254,7 +273,7 @@ export default function AdminOrdersView({
   ) => {
     setBusyId(order.id);
     try {
-      await updateDoc(doc(db, 'orders', order.id), {
+      await updateDoc(doc(ordersColRef, order.id), {
         ...patch,
         updatedAt: serverTimestamp()
       });
@@ -266,22 +285,24 @@ export default function AdminOrdersView({
       if (selected?.id === order.id) {
         setSelected(prev => (prev ? { ...prev, ...patch, updatedAt: new Date() } : null));
       }
-      await recordAuditLog({
-        actorUid,
-        actorEmail,
-        action: 'order.updated',
-        targetType: 'order',
-        targetId: order.id,
-        summary: `Updated ${order.orderRef} (${patch.orderStatus ?? order.orderStatus} / ${
-          patch.paymentStatus ?? order.paymentStatus
-        })`
-      });
+      if (!isCreatorScoped) {
+        await recordAuditLog({
+          actorUid,
+          actorEmail,
+          action: 'order.updated',
+          targetType: 'order',
+          targetId: order.id,
+          summary: `Updated ${order.orderRef} (${patch.orderStatus ?? order.orderStatus} / ${
+            patch.paymentStatus ?? order.paymentStatus
+          })`
+        });
+      }
       onAuditAdded?.();
       notify('ok', `Updated ${order.orderRef}.`);
     } catch (err) {
       notify('error', `Could not update ${order.orderRef}.`);
       try {
-        handleFirestoreError(err, OperationType.UPDATE, `orders/${order.id}`);
+        handleFirestoreError(err, OperationType.UPDATE, `${ordersPath}/${order.id}`);
       } catch {
         // Logged
       }
@@ -307,7 +328,7 @@ export default function AdminOrdersView({
 
     setCCreating(true);
     try {
-      const ref = await addDoc(collection(db, 'orders'), {
+      const ref = await addDoc(ordersColRef, {
         orderRef,
         customerName: cleanName,
         customerEmail: cleanEmail,
@@ -354,14 +375,16 @@ export default function AdminOrdersView({
         updatedAt: new Date()
       };
       setOrders(prev => [created, ...prev]);
-      await recordAuditLog({
-        actorUid,
-        actorEmail,
-        action: 'order.created',
-        targetType: 'order',
-        targetId: ref.id,
-        summary: `Created order ${orderRef} for ${cleanName} (${formatMoney(total, settings.currency)})`
-      });
+      if (!isCreatorScoped) {
+        await recordAuditLog({
+          actorUid,
+          actorEmail,
+          action: 'order.created',
+          targetType: 'order',
+          targetId: ref.id,
+          summary: `Created order ${orderRef} for ${cleanName} (${formatMoney(total, settings.currency)})`
+        });
+      }
       onAuditAdded?.();
       notify('ok', `Created order ${orderRef}.`);
       setCreateOpen(false);
@@ -376,7 +399,7 @@ export default function AdminOrdersView({
     } catch (err) {
       notify('error', 'Could not create order.');
       try {
-        handleFirestoreError(err, OperationType.CREATE, 'orders');
+        handleFirestoreError(err, OperationType.CREATE, ordersPath);
       } catch {
         // Logged
       }
@@ -388,24 +411,26 @@ export default function AdminOrdersView({
   const handleDeleteOrder = async (order: OrderRecord) => {
     setBusyId(order.id);
     try {
-      await deleteDoc(doc(db, 'orders', order.id));
+      await deleteDoc(doc(ordersColRef, order.id));
       setOrders(prev => prev.filter(o => o.id !== order.id));
       if (selected?.id === order.id) setSelected(null);
-      await recordAuditLog({
-        actorUid,
-        actorEmail,
-        action: 'order.deleted',
-        targetType: 'order',
-        targetId: order.id,
-        summary: `Deleted order ${order.orderRef}`
-      });
+      if (!isCreatorScoped) {
+        await recordAuditLog({
+          actorUid,
+          actorEmail,
+          action: 'order.deleted',
+          targetType: 'order',
+          targetId: order.id,
+          summary: `Deleted order ${order.orderRef}`
+        });
+      }
       onAuditAdded?.();
       notify('ok', `Deleted ${order.orderRef}.`);
       setDeleteTarget(null);
     } catch (err) {
       notify('error', `Could not delete ${order.orderRef}.`);
       try {
-        handleFirestoreError(err, OperationType.DELETE, `orders/${order.id}`);
+        handleFirestoreError(err, OperationType.DELETE, `${ordersPath}/${order.id}`);
       } catch {
         // Logged
       }
@@ -419,7 +444,7 @@ export default function AdminOrdersView({
     setSavingSettings(true);
     try {
       const clean = mergePaymentSettings(settings);
-      await setDoc(doc(db, 'paymentSettings', 'live'), {
+      await setDoc(settingsDocRef, {
         currency: clean.currency,
         codFee: clean.codFee,
         methods: clean.methods,
@@ -427,20 +452,22 @@ export default function AdminOrdersView({
         updatedBy: actorUid
       });
       setSettings(clean);
-      await recordAuditLog({
-        actorUid,
-        actorEmail,
-        action: 'payment_settings.updated',
-        targetType: 'settings',
-        targetId: 'paymentSettings/live',
-        summary: `Saved payment rails (currency=${clean.currency}, COD fee=${clean.codFee})`
-      });
+      if (!isCreatorScoped) {
+        await recordAuditLog({
+          actorUid,
+          actorEmail,
+          action: 'payment_settings.updated',
+          targetType: 'settings',
+          targetId: settingsPath,
+          summary: `Saved payment rails (currency=${clean.currency}, COD fee=${clean.codFee})`
+        });
+      }
       onAuditAdded?.();
       notify('ok', 'Payment methods & checkout settings saved.');
     } catch (err) {
       notify('error', 'Could not save payment settings.');
       try {
-        handleFirestoreError(err, OperationType.WRITE, 'paymentSettings/live');
+        handleFirestoreError(err, OperationType.WRITE, settingsPath);
       } catch {
         // Logged
       }
