@@ -192,47 +192,74 @@ export default function BioCardRenderer({
         ) : (
           <BioHubWordmark size="xs" withIcon forceDefault />
         )}
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onOpenAccount}
-            aria-label={isSignedIn ? 'Open account' : 'Sign in'}
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
-              useDarkPill
-                ? 'bg-black/45 backdrop-blur-md border-white/20 text-white hover:bg-black/65'
-                : light
-                ? 'bg-[#141416]/[0.05] border-[#141416]/[0.12] text-[#141416] hover:bg-[#141416] hover:text-white'
-                : 'bg-white/[0.08] backdrop-blur-md border-white/[0.14] text-[#f0f0f5] hover:border-white/35'
-            }`}
-          >
-            <UserIcon className="w-3.5 h-3.5" />
-            <span>{isSignedIn ? 'Account' : 'Sign in'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={onShare}
-            aria-label="Copy LynK link"
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
-              useDarkPill
-                ? 'bg-black/45 backdrop-blur-md border-white/20 text-white hover:bg-black/65'
-                : light
-                ? 'bg-[#141416]/[0.05] border-[#141416]/[0.12] text-[#141416] hover:bg-[#141416] hover:text-white'
-                : 'bg-white/[0.08] backdrop-blur-md border-white/[0.14] text-[#f0f0f5] hover:border-white/35'
-            }`}
-          >
-            {copiedLink ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Copied</span>
-              </>
-            ) : (
-              <>
-                <Share2 className="w-3.5 h-3.5" />
-                <span>Share</span>
-              </>
-            )}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onShare}
+          aria-label="Copy LynK link"
+          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+            useDarkPill
+              ? 'bg-black/45 backdrop-blur-md border-white/20 text-white hover:bg-black/65'
+              : light
+              ? 'bg-[#141416]/[0.05] border-[#141416]/[0.12] text-[#141416] hover:bg-[#141416] hover:text-white'
+              : 'bg-white/[0.08] backdrop-blur-md border-white/[0.14] text-[#f0f0f5] hover:border-white/35'
+          }`}
+        >
+          {copiedLink ? (
+            <>
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Copied</span>
+            </>
+          ) : (
+            <>
+              <Share2 className="w-3.5 h-3.5" />
+              <span>Share</span>
+            </>
+          )}
+        </button>
+      </div>
+    );
+  };
+
+  const renderAccountFooter = (
+    tone: 'dark' | 'light' | 'cobalt' | 'champagne' | 'gold' | 'crimson' | 'studio'
+  ) => {
+    const borderClass =
+      tone === 'light'
+        ? 'border-[#141416]/[0.1]'
+        : tone === 'cobalt'
+        ? 'border-blue-300/15'
+        : tone === 'champagne'
+        ? 'border-[#dac5a7]/15'
+        : tone === 'gold'
+        ? 'border-[#eab308]/20'
+        : 'border-white/[0.08]';
+
+    const btnClass =
+      tone === 'light'
+        ? 'bg-[#141416]/[0.05] hover:bg-[#141416] text-[#141416] hover:text-white border-[#141416]/[0.12]'
+        : tone === 'cobalt'
+        ? 'bg-blue-500/10 hover:bg-blue-500/25 text-blue-100 border-blue-300/25 hover:border-cyan-300/45'
+        : tone === 'champagne'
+        ? 'bg-[#1b1916] hover:bg-[#dac5a7] text-[#dac5a7] hover:text-[#0e0e0e] border-[#dac5a7]/20'
+        : tone === 'gold'
+        ? 'bg-[#141417] hover:bg-[#eab308] text-[#eab308] hover:text-[#080808] border-[#eab308]/30'
+        : tone === 'crimson'
+        ? 'bg-[#181a21] hover:bg-[#ef3e36] text-zinc-200 hover:text-white border-white/[0.1] hover:border-[#ef3e36]'
+        : tone === 'studio'
+        ? 'bg-white/[0.05] hover:bg-[#ff2e2e] text-zinc-200 hover:text-white border-white/[0.12] hover:border-[#ff2e2e]'
+        : 'bg-white/[0.05] hover:bg-white/[0.12] text-[#f0f0f5] border-white/[0.12] hover:border-white/30';
+
+    return (
+      <div className={`relative z-10 mt-5 pt-3.5 border-t ${borderClass} flex items-center justify-center`}>
+        <button
+          type="button"
+          onClick={onOpenAccount}
+          aria-label={isSignedIn ? 'Open account' : 'Sign in'}
+          className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium border transition-colors cursor-pointer ${btnClass}`}
+        >
+          <UserIcon className="w-3.5 h-3.5" />
+          <span>{isSignedIn ? 'Account' : 'Sign in'}</span>
+        </button>
       </div>
     );
   };
@@ -254,14 +281,6 @@ export default function BioCardRenderer({
                 {shortBrand}.
               </span>
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={onOpenAccount}
-                  aria-label={isSignedIn ? 'Open account' : 'Sign in'}
-                  className="w-7 h-7 rounded-sm border border-[#dac5a7]/15 text-[#dac5a7]/80 hover:text-[#dac5a7] hover:border-[#dac5a7]/40 flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <UserIcon className="w-3.5 h-3.5" />
-                </button>
                 <button
                   type="button"
                   onClick={onShare}
@@ -385,6 +404,7 @@ export default function BioCardRenderer({
             )}
 
             {renderSocialRow('champagne')}
+            {renderAccountFooter('champagne')}
           </div>
         </div>
       </div>
@@ -430,14 +450,6 @@ export default function BioCardRenderer({
                 </span>
               </span>
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={onOpenAccount}
-                  aria-label={isSignedIn ? 'Open account' : 'Sign in'}
-                  className="w-8 h-8 rounded-lg bg-[#141417] border border-white/[0.1] text-zinc-200 hover:border-[#eab308]/60 flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <UserIcon className="w-3.5 h-3.5" />
-                </button>
                 <button
                   type="button"
                   onClick={onShare}
@@ -576,6 +588,7 @@ export default function BioCardRenderer({
             </div>
 
             {renderSocialRow('gold')}
+            {renderAccountFooter('gold')}
           </div>
         </div>
       </div>
@@ -621,14 +634,6 @@ export default function BioCardRenderer({
                 </span>
               </span>
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={onOpenAccount}
-                  aria-label={isSignedIn ? 'Open account' : 'Sign in'}
-                  className="w-7 h-7 rounded-lg bg-black/35 border border-white/[0.12] text-zinc-200 hover:border-[#ef3e36] flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <UserIcon className="w-3.5 h-3.5" />
-                </button>
                 <button
                   type="button"
                   onClick={onShare}
@@ -765,6 +770,7 @@ export default function BioCardRenderer({
           </div>
 
           {renderSocialRow('crimson')}
+          {renderAccountFooter('crimson')}
         </div>
       </div>
     );
@@ -778,7 +784,7 @@ export default function BioCardRenderer({
           {/* Atmospheric Banner Header */}
           <div
             className={`${
-              hasBanner ? BANNER_HEIGHT_CLASS[banner.height] : 'h-28'
+              hasBanner ? `${BANNER_HEIGHT_CLASS[banner.height]} min-h-36` : 'h-32'
             } w-full relative overflow-hidden bg-[linear-gradient(125deg,#1f0d10_0%,#11131a_55%,#271b0d_100%)] px-5 pt-4`}
           >
             <BioTopBanner banner={banner} fadeColor="#0c0d11" fillParent />
@@ -789,9 +795,9 @@ export default function BioCardRenderer({
             {renderTopControls(false)}
           </div>
 
-          <div className="px-5 pb-6 -mt-10 relative z-10">
-            <div className="flex items-end gap-3.5 mb-3.5">
-              <div className="w-18 h-18 rounded-2xl overflow-hidden bg-[#161820] ring-4 ring-[#0c0d11] shrink-0 border border-white/[0.12]">
+          <div className="px-5 pb-6 -mt-14 relative z-10">
+            <div className="flex flex-col items-center text-center gap-3 mb-3.5">
+              <div className="w-36 h-36 rounded-2xl overflow-hidden bg-[#161820] ring-4 ring-[#0c0d11] shrink-0 border border-white/[0.12] shadow-xl">
                 <img
                   src={bio.avatarUrl}
                   alt={bio.displayName}
@@ -799,7 +805,7 @@ export default function BioCardRenderer({
                   className="w-full h-full object-cover object-top"
                 />
               </div>
-              <div className="min-w-0 pb-1">
+              <div className="min-w-0">
                 <h1 className="font-['Space_Grotesk'] text-lg font-bold text-white truncate">
                   {bio.displayName}
                 </h1>
@@ -873,6 +879,7 @@ export default function BioCardRenderer({
             )}
 
             {renderSocialRow('studio')}
+            {renderAccountFooter('studio')}
           </div>
         </div>
       </div>
@@ -981,6 +988,7 @@ export default function BioCardRenderer({
             )}
 
             {renderSocialRow('champagne')}
+            {renderAccountFooter('champagne')}
           </div>
         </div>
       </div>
@@ -993,7 +1001,11 @@ export default function BioCardRenderer({
       <div className="relative w-full max-w-[390px]">
         <div className="relative rounded-[28px] bg-[#09090b] text-white border border-white/[0.12] overflow-hidden shadow-[0_28px_80px_rgba(0,0,0,0.92)]">
           {/* Full-Bleed Stage Cover Hero */}
-          <div className={`relative ${hasBanner ? BANNER_HEIGHT_CLASS[banner.height] : 'h-56'} w-full bg-[#141418]`}>
+          <div
+            className={`relative ${
+              hasBanner ? `${BANNER_HEIGHT_CLASS[banner.height]} min-h-[210px]` : 'h-60'
+            } w-full bg-[#141418]`}
+          >
             {hasBanner ? (
               <BioTopBanner banner={banner} fadeColor="#09090b" fillParent />
             ) : (
@@ -1009,8 +1021,8 @@ export default function BioCardRenderer({
               className="absolute inset-0 bg-gradient-to-t from-[#09090b] via-[#09090b]/50 to-black/35"
             />
             <div className="absolute inset-x-0 top-0 px-5 pt-4">{renderTopControls(false)}</div>
-            <div className="absolute inset-x-5 bottom-4 flex items-end gap-3">
-              <div className="w-14 h-14 rounded-xl overflow-hidden border border-[#e4d5be]/35 bg-[#09090b] shrink-0 shadow-xl">
+            <div className="absolute inset-x-5 bottom-4 flex items-end gap-3.5">
+              <div className="w-28 h-28 rounded-2xl overflow-hidden border border-[#e4d5be]/35 bg-[#09090b] shrink-0 shadow-xl">
                 <img
                   src={bio.avatarUrl}
                   alt={bio.displayName}
@@ -1018,11 +1030,11 @@ export default function BioCardRenderer({
                   className="w-full h-full object-cover object-top"
                 />
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 pb-1">
                 <p className="text-[10px] uppercase tracking-[0.18em] text-[#ef3e36] font-semibold truncate">
                   {roleParts.join(' · ')}
                 </p>
-                <h1 className="font-['Playfair_Display'] italic text-[28px] leading-none text-[#e4d5be] truncate mt-1">
+                <h1 className="font-['Playfair_Display'] italic text-[26px] leading-none text-[#e4d5be] truncate mt-1">
                   {bio.displayName}
                 </h1>
               </div>
@@ -1090,6 +1102,7 @@ export default function BioCardRenderer({
             </a>
 
             {renderSocialRow('crimson')}
+            {renderAccountFooter('crimson')}
           </div>
         </div>
       </div>
@@ -1104,8 +1117,8 @@ export default function BioCardRenderer({
           <BioTopBanner banner={banner} fadeColor="#f5f3ee" className="z-0" />
           {renderTopControls(true)}
 
-          <div className="relative z-10 flex items-start gap-4 pb-5 border-b border-[#141416]/12">
-            <div className="w-[74px] h-[74px] rounded-xl overflow-hidden bg-[#e5e2d9] shrink-0 border border-[#141416]/10">
+          <div className="relative z-10 flex flex-col items-center text-center gap-3.5 pb-5 border-b border-[#141416]/12">
+            <div className="w-[148px] h-[148px] rounded-2xl overflow-hidden bg-[#e5e2d9] shrink-0 border border-[#141416]/10 shadow-md">
               <img
                 src={bio.avatarUrl}
                 alt={bio.displayName}
@@ -1113,12 +1126,12 @@ export default function BioCardRenderer({
                 className="w-full h-full object-cover object-top"
               />
             </div>
-            <div className="min-w-0 flex-1 pt-0.5">
-              <h1 className="font-['Space_Grotesk'] text-[20px] font-bold tracking-tight text-[#141416] leading-tight">
+            <div className="min-w-0">
+              <h1 className="font-['Space_Grotesk'] text-[22px] font-bold tracking-tight text-[#141416] leading-tight">
                 {bio.displayName}
               </h1>
               <p className="mt-1 text-[11px] font-medium text-[#71717a]">{roleParts.join(' · ')}</p>
-              <p className="mt-2 text-xs text-[#3f3f46] leading-relaxed">{bio.tagline}</p>
+              <p className="mt-2 text-xs text-[#3f3f46] leading-relaxed max-w-[290px] mx-auto">{bio.tagline}</p>
             </div>
           </div>
 
@@ -1186,6 +1199,7 @@ export default function BioCardRenderer({
           )}
 
           {renderSocialRow('light')}
+          {renderAccountFooter('light')}
         </div>
       </div>
     );
@@ -1204,8 +1218,8 @@ export default function BioCardRenderer({
           {renderTopControls(false)}
 
           <div className="relative z-10 text-center mb-5">
-            <div className="relative inline-flex items-center justify-center mb-3.5">
-              <div className="w-22 h-22 rounded-full overflow-hidden ring-2 ring-cyan-300/60 shadow-[0_0_24px_rgba(59,130,246,0.45)] bg-slate-900">
+            <div className="relative inline-flex items-center justify-center mb-4">
+              <div className="w-44 h-44 rounded-full overflow-hidden ring-2 ring-cyan-300/60 shadow-[0_0_28px_rgba(59,130,246,0.45)] bg-slate-900">
                 <img
                   src={bio.avatarUrl}
                   alt={bio.displayName}
@@ -1280,6 +1294,7 @@ export default function BioCardRenderer({
               <ArrowRight className="w-4 h-4 text-cyan-300 shrink-0" />
             </button>
           )}
+          {renderAccountFooter('cobalt')}
         </div>
       </div>
     );
@@ -1294,7 +1309,7 @@ export default function BioCardRenderer({
           {renderTopControls(true)}
 
           <div className="relative z-10 text-center pb-5 border-b border-[#111114]/10">
-            <div className="w-20 h-20 rounded-full overflow-hidden mx-auto mb-3 ring-2 ring-[#dc2626]/25 bg-neutral-100">
+            <div className="w-40 h-40 rounded-full overflow-hidden mx-auto mb-4 ring-2 ring-[#dc2626]/25 bg-neutral-100 shadow-md">
               <img
                 src={bio.avatarUrl}
                 alt={bio.displayName}
@@ -1363,6 +1378,7 @@ export default function BioCardRenderer({
             {socialIcons.whatsapp}
             <span>{bio.whatsappLabel}</span>
           </a>
+          {renderAccountFooter('light')}
         </div>
       </div>
     );
@@ -1377,7 +1393,7 @@ export default function BioCardRenderer({
           {renderTopControls(true)}
 
           <div className="relative z-10 text-center pb-5">
-            <div className="w-22 h-22 rounded-[26px] overflow-hidden mx-auto mb-3.5 border-2 border-[#166534]/25 bg-[#dce7de]">
+            <div className="w-44 h-44 rounded-[36px] overflow-hidden mx-auto mb-4 border-2 border-[#166534]/25 bg-[#dce7de] shadow-md">
               <img
                 src={bio.avatarUrl}
                 alt={bio.displayName}
@@ -1447,6 +1463,7 @@ export default function BioCardRenderer({
           )}
 
           {renderSocialRow('light')}
+          {renderAccountFooter('light')}
         </div>
       </div>
     );
@@ -1464,8 +1481,8 @@ export default function BioCardRenderer({
           <BioTopBanner banner={banner} fadeColor="#150e25" className="z-0" />
           {renderTopControls(false)}
 
-          <div className="relative z-10 flex items-center gap-3.5 mb-4">
-            <div className="w-18 h-18 rounded-2xl overflow-hidden ring-2 ring-purple-400/55 shrink-0 bg-[#1d152e]">
+          <div className="relative z-10 flex flex-col items-center text-center gap-3 mb-4">
+            <div className="w-36 h-36 rounded-2xl overflow-hidden ring-2 ring-purple-400/55 shrink-0 bg-[#1d152e] shadow-xl">
               <img
                 src={bio.avatarUrl}
                 alt={bio.displayName}
@@ -1473,7 +1490,7 @@ export default function BioCardRenderer({
                 className="w-full h-full object-cover object-top"
               />
             </div>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0">
               <h1 className="font-['Space_Grotesk'] text-xl font-bold text-white truncate">
                 {bio.displayName}
               </h1>
@@ -1541,6 +1558,7 @@ export default function BioCardRenderer({
           </a>
 
           {renderSocialRow('dark')}
+          {renderAccountFooter('dark')}
         </div>
       </div>
     );
@@ -1572,7 +1590,7 @@ export default function BioCardRenderer({
                 aria-hidden="true"
                 className="avatar-morph-halo absolute -inset-[3px] bg-[conic-gradient(from_140deg,#ff1717,#ffcc00,#ff1717)] opacity-95"
               />
-              <div className="relative w-24 h-24 rounded-full overflow-hidden bg-[#0a0a0c] ring-2 ring-[#070709] shadow-2xl">
+              <div className="relative w-48 h-48 rounded-full overflow-hidden bg-[#0a0a0c] ring-2 ring-[#070709] shadow-2xl">
                 <img
                   src={bio.avatarUrl}
                   alt={bio.displayName}
@@ -1682,6 +1700,7 @@ export default function BioCardRenderer({
               </div>
             </button>
           )}
+          {renderAccountFooter('dark')}
         </div>
       </div>
     </div>

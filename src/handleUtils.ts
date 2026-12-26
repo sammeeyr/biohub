@@ -205,7 +205,13 @@ export function sanitizeBioForPage(bio: SiteConfig['bio']): SiteConfig['bio'] {
     displayName: (bio.displayName || '').trim().slice(0, 80) || 'Creator',
     roles: (bio.roles || '').trim().slice(0, 120),
     tagline: (bio.tagline || '').trim().slice(0, 220),
-    avatarUrl: (bio.avatarUrl || '').trim().slice(0, 2000),
+    avatarUrl: (() => {
+      const raw = (bio.avatarUrl || '').trim();
+      if (/^data:image\/(png|jpeg|webp|gif);base64,/i.test(raw)) {
+        return raw.length <= 90000 ? raw : '';
+      }
+      return raw.slice(0, 2000);
+    })(),
     banner: normalizeBioBanner(bio.banner),
     whatsappLabel: (bio.whatsappLabel || 'Chat on WhatsApp').trim().slice(0, 60),
     whatsappUrl: (bio.whatsappUrl || '').trim().slice(0, 500),

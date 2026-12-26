@@ -13,6 +13,7 @@ import {
   Check,
   CheckCircle,
   Copy,
+  Crop,
   Crown,
   ExternalLink,
   Eye,
@@ -58,12 +59,17 @@ import {
   setDoc,
   updateDoc
 } from 'firebase/firestore';
-import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
-import { auth, db, storage, USER_CONSTRAINTS } from './firebase';
+import { auth, db, USER_CONSTRAINTS } from './firebase';
 import { BioLinkItem, DEFAULT_SITE_CONFIG, SiteConfig } from './siteConfig';
 import { BIO_TEMPLATES, BioTemplateId } from './bioTemplates';
 import BioCardRenderer from './BioCardRenderer';
 import BioBannerControls from './BioBannerControls';
+import AvatarCropModal, {
+  isAuthSafePhotoUrl,
+  isSafeAvatarUrl,
+  readFileAsDataUrl,
+  uploadOrCompressAvatar
+} from './AvatarCropModal';
 import AdminStorefrontSection from './AdminStorefrontSection';
 import AdminOrdersView from './AdminOrdersView';
 import AdminQRCodeSection from './AdminQRCodeSection';
@@ -114,18 +120,6 @@ const cardCls = 'rounded-2xl bg-[#0e0e14] border border-white/[0.08] p-5 space-y
 const inputCls =
   'w-full px-3.5 py-2.5 rounded-xl bg-[#07070b] border border-white/[0.1] focus:border-[#ff1717] focus:outline-none text-sm text-white placeholder:text-[#5f5f6d] transition-colors';
 const labelCls = 'block text-xs font-medium text-[#b4b4c0] mb-1.5';
-
-function sanitizePhotoUrl(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  try {
-    const u = new URL(trimmed);
-    if (u.protocol === 'https:' || u.protocol === 'http:') return u.toString();
-    return '';
-  } catch {
-    return '';
-  }
-}
 
 export default function UserPageStudio({
   user,
@@ -183,8 +177,14 @@ export default function UserPageStudio({
 
   // Account & Plan form state
   const avatarFileRef = useRef<HTMLInputElement>(null);
+  const bioAvatarFileRef = useRef<HTMLInputElement>(null);
   const [acctDisplayName, setAcctDisplayName] = useState(user.displayName ?? '');
   const [acctPhotoUrl, setAcctPhotoUrl] = useState(user.photoURL ?? '');
+  const [cropState, setCropState] = useState<{
+    open: boolean;
+    source: string | null;
+    target: 'account' | 'bio';
+  }>({ open: false, source: null, target: 'account' });
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [savingAccount, setSavingAccount] = useState(false);
   const [sendingReset, setSendingReset] = useState(false);
@@ -194,8 +194,7 @@ export default function UserPageStudio({
 
   useEffect(() => {
     setAcctDisplayName(user.displayName ?? '');
-    setAcctPhotoUrl(user.photoURL ?? '');
-  }, [user.uid, user.displayName, user.photoURL]);
+  }, [user.uid, user.displayName]);
 
   // Close mobile drawer on Escape
   useEffect(() => {
@@ -212,8 +211,19 @@ export default function UserPageStudio({
     let active = true;
     const load = async () => {
       try {
-        const pageSnap = await getDoc(doc(db, 'userPages', user.uid));
+        const [pageSnap, uSnap] = await Promise.all([
+          getDoc(doc(db, 'userPages', user.uid)),
+          user.emailVerified ? getDoc(doc(db, 'users', user.uid)) : Promise.resolve(null)
+        ]);
         if (!active) return;
+
+        const uData = uSnap && uSnap.exists() ? (uSnap.data() as { handle?: unknown; photoUrl?: unknown }) : null;
+        if (uData && typeof uData.photoUrl === 'string' && uData.photoUrl.trim()) {
+          setAcctPhotoUrl(uData.photoUrl);
+        } else if (user.photoURL) {
+          setAcctPhotoUrl(user.photoURL);
+        }
+
         if (pageSnap.exists()) {
           const data = pageSnap.data() as Record<string, unknown>;
           const h = typeof data.handle === 'string' ? data.handle : '';
@@ -227,11 +237,9 @@ export default function UserPageStudio({
           setStoreSubtitle(typeof data.storeSubtitle === 'string' ? data.storeSubtitle : '');
           setBio(mergeUserBio(data.bio as Partial<SiteConfig['bio']>, user.displayName || h));
         } else {
-          const uSnap = user.emailVerified ? await getDoc(doc(db, 'users', user.uid)) : null;
-          if (!active) return;
           const uHandle =
-            uSnap && uSnap.exists() && typeof (uSnap.data() as { handle?: unknown }).handle === 'string'
-              ? normalizeHandle((uSnap.data() as { handle: string }).handle)
+            uData && typeof uData.handle === 'string'
+              ? normalizeHandle(uData.handle)
               : normalizeHandle(initialHandle);
           if (uHandle) setHandleInput(uHandle);
           setBio(buildDefaultUserBio(user.displayName || '', uHandle));
@@ -384,32 +392,63 @@ export default function UserPageStudio({
     }
   };
 
-  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSelectAvatarFile = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    target: 'account' | 'bio'
+  ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setAcctNotice({ type: 'err', text: 'Select a PNG, JPG, WebP, or GIF image.' });
+      const msg = 'Select a PNG, JPG, WebP, or GIF image.';
+      if (target === 'account') setAcctNotice({ type: 'err', text: msg });
+      else setStatusMsg({ type: 'err', text: msg });
       return;
     }
-    if (file.size > 3 * 1024 * 1024) {
-      setAcctNotice({ type: 'err', text: 'Avatar image must be 3 MB or smaller.' });
+    if (file.size > 8 * 1024 * 1024) {
+      const msg = 'Please choose an image smaller than 8 MB.';
+      if (target === 'account') setAcctNotice({ type: 'err', text: msg });
+      else setStatusMsg({ type: 'err', text: msg });
       return;
     }
-    setUploadingAvatar(true);
-    setAcctNotice(null);
     try {
-      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-60);
-      const target = storageRef(storage, `avatars/${user.uid}/${Date.now()}_${safeName}`);
-      await uploadBytes(target, file, { contentType: file.type });
-      const url = await getDownloadURL(target);
-      setAcctPhotoUrl(url);
-      setAcctNotice({ type: 'ok', text: 'Avatar uploaded. Click Save account profile to apply.' });
+      const src = await readFileAsDataUrl(file);
+      setCropState({ open: true, source: src, target });
     } catch (err) {
-      setAcctNotice({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Could not upload avatar image.'
-      });
+      const msg = err instanceof Error ? err.message : 'Could not open that image.';
+      if (target === 'account') setAcctNotice({ type: 'err', text: msg });
+      else setStatusMsg({ type: 'err', text: msg });
+    }
+  };
+
+  const handleConfirmAvatarCrop = async ({ blob, dataUrl }: { blob: Blob; dataUrl: string }) => {
+    const targetKind = cropState.target;
+    setUploadingAvatar(true);
+    try {
+      const path = `avatars/${user.uid}/${targetKind}_${Date.now()}.jpg`;
+      const { url, usedFallback } = await uploadOrCompressAvatar(blob, dataUrl, path);
+      setCropState({ open: false, source: null, target: targetKind });
+      if (targetKind === 'account') {
+        setAcctPhotoUrl(url);
+        setAcctNotice({
+          type: 'ok',
+          text: usedFallback
+            ? 'Cropped photo ready! Click Save account profile to persist it.'
+            : 'Cropped photo uploaded! Click Save account profile to apply.'
+        });
+      } else {
+        setBio(prev => ({ ...prev, avatarUrl: url }));
+        setStatusMsg({
+          type: 'ok',
+          text: usedFallback
+            ? 'Cropped avatar ready! Click Save to update your live page.'
+            : 'Cropped avatar uploaded! Click Save to update your live page.'
+        });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not save cropped photo.';
+      if (targetKind === 'account') setAcctNotice({ type: 'err', text: msg });
+      else setStatusMsg({ type: 'err', text: msg });
     } finally {
       setUploadingAvatar(false);
     }
@@ -422,20 +461,35 @@ export default function UserPageStudio({
       setAcctNotice({ type: 'err', text: 'Display name cannot be empty.' });
       return;
     }
-    const cleanPhoto = acctPhotoUrl.trim() ? sanitizePhotoUrl(acctPhotoUrl) : '';
-    if (acctPhotoUrl.trim() && !cleanPhoto) {
-      setAcctNotice({ type: 'err', text: 'Avatar URL must start with https:// or http://.' });
+    const rawPhoto = acctPhotoUrl.trim();
+    if (rawPhoto && !isSafeAvatarUrl(rawPhoto)) {
+      setAcctNotice({
+        type: 'err',
+        text: 'Avatar must be a valid HTTPS image URL or a cropped uploaded photo.'
+      });
       return;
     }
     setSavingAccount(true);
     setAcctNotice(null);
     try {
-      await updateProfile(user, { displayName: trimmedName, photoURL: cleanPhoto || null });
+      // Only send short HTTP/HTTPS URLs to Firebase Auth updateProfile (Auth rejects large data URLs)
+      if (isAuthSafePhotoUrl(rawPhoto)) {
+        await updateProfile(user, { displayName: trimmedName, photoURL: rawPhoto });
+      } else if (!rawPhoto) {
+        await updateProfile(user, { displayName: trimmedName, photoURL: null });
+      } else {
+        await updateProfile(user, { displayName: trimmedName });
+      }
+
       if (user.email && user.emailVerified) {
         const ref = doc(db, 'users', user.uid);
         const snap = await getDoc(ref);
         if (snap.exists()) {
-          await updateDoc(ref, { displayName: trimmedName, updatedAt: serverTimestamp() });
+          await updateDoc(ref, {
+            displayName: trimmedName,
+            photoUrl: rawPhoto,
+            updatedAt: serverTimestamp()
+          });
         } else {
           const authProvider = user.providerData.some(p => p.providerId === 'google.com')
             ? 'google'
@@ -444,6 +498,7 @@ export default function UserPageStudio({
             uid: user.uid,
             displayName: trimmedName,
             email: user.email,
+            photoUrl: rawPhoto,
             authProvider,
             plan: 'free',
             createdAt: serverTimestamp(),
@@ -764,10 +819,10 @@ export default function UserPageStudio({
               className="w-full flex items-center gap-2.5 p-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.06] text-left cursor-pointer"
             >
               <div className="w-8 h-8 rounded-lg bg-[#1a1a24] border border-white/[0.1] overflow-hidden flex items-center justify-center shrink-0">
-                {user.photoURL ? (
+                {acctPhotoUrl || user.photoURL ? (
                   <img
-                    src={user.photoURL}
-                    alt={user.displayName || 'Account'}
+                    src={acctPhotoUrl || user.photoURL || ''}
+                    alt={acctDisplayName || user.displayName || 'Account'}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
@@ -1281,7 +1336,7 @@ export default function UserPageStudio({
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                  <div className="w-16 h-16 rounded-2xl bg-[#161620] border border-white/[0.1] overflow-hidden flex items-center justify-center shrink-0">
+                  <div className="w-16 h-16 rounded-full bg-[#161620] border border-white/[0.12] overflow-hidden flex items-center justify-center shrink-0">
                     {acctPhotoUrl ? (
                       <img
                         src={acctPhotoUrl}
@@ -1290,7 +1345,9 @@ export default function UserPageStudio({
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <span className="font-bold text-lg text-white">{initials || <UserIcon className="w-6 h-6 text-[#9a9aa6]" />}</span>
+                      <span className="font-bold text-lg text-white">
+                        {initials || <UserIcon className="w-6 h-6 text-[#9a9aa6]" />}
+                      </span>
                     )}
                   </div>
                   <div className="flex-1 space-y-2 min-w-0">
@@ -1299,7 +1356,7 @@ export default function UserPageStudio({
                         ref={avatarFileRef}
                         type="file"
                         accept="image/*"
-                        onChange={handleAvatarUpload}
+                        onChange={e => void handleSelectAvatarFile(e, 'account')}
                         className="hidden"
                       />
                       <button
@@ -1309,24 +1366,41 @@ export default function UserPageStudio({
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
                       >
                         <Upload className="w-3.5 h-3.5" />
-                        <span>{uploadingAvatar ? 'Uploading…' : 'Upload photo'}</span>
+                        <span>{uploadingAvatar ? 'Saving…' : 'Upload & crop'}</span>
                       </button>
                       {acctPhotoUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setAcctPhotoUrl('')}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-white/[0.1] text-xs text-[#b4b4c0] hover:text-red-300 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Remove</span>
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            disabled={uploadingAvatar}
+                            onClick={() =>
+                              setCropState({ open: true, source: acctPhotoUrl, target: 'account' })
+                            }
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                          >
+                            <Crop className="w-3.5 h-3.5" />
+                            <span>Crop &amp; zoom</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAcctPhotoUrl('')}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-white/[0.1] text-xs text-[#b4b4c0] hover:text-red-300 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Remove</span>
+                          </button>
+                        </>
                       )}
                     </div>
                     <input
                       type="url"
-                      value={acctPhotoUrl}
+                      value={acctPhotoUrl.startsWith('data:') ? '' : acctPhotoUrl}
                       onChange={e => setAcctPhotoUrl(e.target.value)}
-                      placeholder="Or paste an https:// image URL"
+                      placeholder={
+                        acctPhotoUrl.startsWith('data:')
+                          ? 'Cropped photo attached (or paste an https:// URL to replace)'
+                          : 'Or paste an https:// image URL'
+                      }
                       className={inputCls}
                     />
                   </div>
@@ -1618,15 +1692,75 @@ export default function UserPageStudio({
                       placeholder="What you do and how people can work with you."
                     />
                   </div>
-                  <div>
-                    <label className={labelCls}>Avatar image URL</label>
-                    <input
-                      maxLength={2000}
-                      className={inputCls}
-                      value={bio.avatarUrl}
-                      onChange={e => setBio(prev => ({ ...prev, avatarUrl: e.target.value }))}
-                      placeholder="https://..."
-                    />
+                  <div className="space-y-2">
+                    <label className={labelCls}>Profile picture</label>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-3.5">
+                      <div className="w-14 h-14 rounded-full bg-[#161620] border border-white/[0.12] overflow-hidden flex items-center justify-center shrink-0">
+                        {bio.avatarUrl ? (
+                          <img
+                            src={bio.avatarUrl}
+                            alt={bio.displayName || 'Profile picture'}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <UserIcon className="w-5 h-5 text-[#7a7a88]" />
+                        )}
+                      </div>
+                      <div className="flex-1 space-y-2 min-w-0">
+                        <div className="flex flex-wrap gap-2">
+                          <input
+                            ref={bioAvatarFileRef}
+                            type="file"
+                            accept="image/*"
+                            onChange={e => void handleSelectAvatarFile(e, 'bio')}
+                            className="hidden"
+                          />
+                          <button
+                            type="button"
+                            disabled={uploadingAvatar}
+                            onClick={() => bioAvatarFileRef.current?.click()}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>{uploadingAvatar ? 'Saving…' : 'Upload & crop'}</span>
+                          </button>
+                          {bio.avatarUrl && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={uploadingAvatar}
+                                onClick={() =>
+                                  setCropState({ open: true, source: bio.avatarUrl, target: 'bio' })
+                                }
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                              >
+                                <Crop className="w-3.5 h-3.5" />
+                                <span>Crop &amp; zoom</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setBio(prev => ({ ...prev, avatarUrl: '' }))}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-white/[0.1] text-xs text-[#b4b4c0] hover:text-red-300 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Remove</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+                        <input
+                          maxLength={2000}
+                          className={inputCls}
+                          value={bio.avatarUrl.startsWith('data:') ? '' : bio.avatarUrl}
+                          onChange={e => setBio(prev => ({ ...prev, avatarUrl: e.target.value }))}
+                          placeholder={
+                            bio.avatarUrl.startsWith('data:')
+                              ? 'Cropped photo attached (or paste an https:// URL to replace)'
+                              : 'https://...'
+                          }
+                        />
+                      </div>
+                    </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
@@ -1818,6 +1952,19 @@ export default function UserPageStudio({
           )}
         </main>
       </div>
+
+      <AvatarCropModal
+        open={cropState.open}
+        source={cropState.source}
+        title={
+          cropState.target === 'account'
+            ? 'Crop & zoom account picture'
+            : 'Crop & zoom profile picture'
+        }
+        busy={uploadingAvatar}
+        onCancel={() => setCropState(prev => ({ ...prev, open: false, source: null }))}
+        onConfirm={handleConfirmAvatarCrop}
+      />
     </div>
   );
 }

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
 import { storage } from './firebase';
+import { uploadImageToR2 } from './r2Upload';
 import {
   BrandingConfig,
   DEFAULT_BRAND_THEME,
@@ -85,21 +86,26 @@ export default function AdminBrandingSection({
       const dataUrl = await readAndResizeLogoFile(file, 360);
       let persistedUrl = dataUrl;
 
-      // Try Firebase Storage first so Firestore doc stays lightweight
-      try {
-        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64);
-        const path = `site-media/logo_${Date.now()}_${safeName}`;
-        const target = storageRef(storage, path);
-        await uploadBytes(target, file, { contentType: file.type });
-        persistedUrl = await getDownloadURL(target);
-      } catch {
-        // Fallback to compact resized data URL when Storage rules are not yet configured
-        if (dataUrl.length > 135000) {
-          setUploadError(
-            'Logo is too large to embed without Firebase Storage. Please use a smaller PNG/WebP or paste an HTTPS URL.'
-          );
-          setUploading(false);
-          return;
+      // Try Cloudflare R2 first, then Firebase Storage, then compact resized data URL
+      const r2Url = await uploadImageToR2(file, 'logo');
+      if (r2Url) {
+        persistedUrl = r2Url;
+      } else {
+        try {
+          const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64);
+          const path = `site-media/logo_${Date.now()}_${safeName}`;
+          const target = storageRef(storage, path);
+          await uploadBytes(target, file, { contentType: file.type });
+          persistedUrl = await getDownloadURL(target);
+        } catch {
+          // Fallback to compact resized data URL when Storage rules are not yet configured
+          if (dataUrl.length > 135000) {
+            setUploadError(
+              'Logo is too large to embed without cloud storage. Please use a smaller PNG/WebP or paste an HTTPS URL.'
+            );
+            setUploading(false);
+            return;
+          }
         }
       }
 

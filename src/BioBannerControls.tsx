@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
 import { storage } from './firebase';
+import { uploadImageToR2 } from './r2Upload';
 import {
   BioBannerConfig,
   BioBannerHeight,
@@ -150,21 +151,23 @@ export default function BioBannerControls({
     setUploading(true);
     setErrorMsg(null);
     try {
-      let persistedUrl = '';
-      try {
-        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64);
-        const path = `${storagePrefix}/banner_${Date.now()}_${safeName}`;
-        const target = storageRef(storage, path);
-        await uploadBytes(target, file, { contentType: file.type });
-        persistedUrl = await getDownloadURL(target);
-      } catch {
-        const compact = await compressBannerImage(file);
-        if (compact.length > 135000) {
-          setErrorMsg('Image is too large to store directly. Use a smaller photo or paste an HTTPS image URL.');
-          setUploading(false);
-          return;
+      let persistedUrl = (await uploadImageToR2(file, 'banner')) || '';
+      if (!persistedUrl) {
+        try {
+          const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64);
+          const path = `${storagePrefix}/banner_${Date.now()}_${safeName}`;
+          const target = storageRef(storage, path);
+          await uploadBytes(target, file, { contentType: file.type });
+          persistedUrl = await getDownloadURL(target);
+        } catch {
+          const compact = await compressBannerImage(file);
+          if (compact.length > 135000) {
+            setErrorMsg('Image is too large to store directly. Use a smaller photo or paste an HTTPS image URL.');
+            setUploading(false);
+            return;
+          }
+          persistedUrl = compact;
         }
-        persistedUrl = compact;
       }
       setImgFailed(false);
       update({ imageUrl: persistedUrl });

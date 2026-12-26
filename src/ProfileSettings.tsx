@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle,
+  Crop,
   KeyRound,
   LogOut,
   RefreshCw,
@@ -23,10 +24,15 @@ import {
   updateProfile
 } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
-import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
-import { auth, db, storage, USER_CONSTRAINTS } from './firebase';
+import { auth, db, USER_CONSTRAINTS } from './firebase';
 import { PWAInstallButton } from './PWAControls';
 import { usePWAInstall } from './usePWAInstall';
+import AvatarCropModal, {
+  isAuthSafePhotoUrl,
+  isSafeAvatarUrl,
+  readFileAsDataUrl,
+  uploadOrCompressAvatar
+} from './AvatarCropModal';
 
 export type AdminDefaultSection =
   | 'overview'
@@ -100,18 +106,6 @@ const labelCls = 'block text-xs font-medium text-[#b4b4c0] mb-1.5';
 const sectionCls =
   'rounded-xl bg-[#0e0e13] border border-white/[0.08] p-5 sm:p-6 space-y-5';
 
-function sanitizePhotoUrl(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  try {
-    const u = new URL(trimmed);
-    if (u.protocol === 'https:' || u.protocol === 'http:') return u.toString();
-    return '';
-  } catch {
-    return '';
-  }
-}
-
 export default function ProfileSettings({
   user,
   preferences,
@@ -124,12 +118,33 @@ export default function ProfileSettings({
 
   const [displayName, setDisplayName] = useState(user.displayName ?? '');
   const [photoURL, setPhotoURL] = useState(user.photoURL ?? '');
+  const [cropOpen, setCropOpen] = useState(false);
+  const [cropSource, setCropSource] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [sendingReset, setSendingReset] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'error'; msg: string } | null>(null);
+
+  useEffect(() => {
+    if (!user.emailVerified) return;
+    let active = true;
+    getDoc(doc(db, 'users', user.uid))
+      .then(snap => {
+        if (!active || !snap.exists()) return;
+        const storedPhoto = (snap.data() as { photoUrl?: unknown }).photoUrl;
+        if (typeof storedPhoto === 'string' && storedPhoto.trim()) {
+          setPhotoURL(storedPhoto);
+        }
+      })
+      .catch(() => {
+        // Keep Auth photoURL
+      });
+    return () => {
+      active = false;
+    };
+  }, [user.uid, user.emailVerified]);
 
   const hasPasswordProvider = user.providerData.some(p => p.providerId === 'password');
   const providerLabels = user.providerData
@@ -162,25 +177,42 @@ export default function ProfileSettings({
       setFeedback({ type: 'error', msg: 'Please choose a PNG, JPG, WebP, or GIF image.' });
       return;
     }
-    if (file.size > 3 * 1024 * 1024) {
-      setFeedback({ type: 'error', msg: 'Profile image must be 3 MB or smaller.' });
+    if (file.size > 8 * 1024 * 1024) {
+      setFeedback({ type: 'error', msg: 'Profile image must be 8 MB or smaller.' });
       return;
     }
-
-    setUploadingAvatar(true);
     setFeedback(null);
     try {
-      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-60);
-      const path = `avatars/${user.uid}/${Date.now()}_${safeName}`;
-      const fileStorageRef = storageRef(storage, path);
-      await uploadBytes(fileStorageRef, file, { contentType: file.type });
-      const url = await getDownloadURL(fileStorageRef);
-      setPhotoURL(url);
-      setFeedback({ type: 'ok', msg: 'Avatar uploaded. Click Save profile to apply it.' });
+      const src = await readFileAsDataUrl(file);
+      setCropSource(src);
+      setCropOpen(true);
     } catch (err) {
       setFeedback({
         type: 'error',
-        msg: err instanceof Error ? err.message : 'Could not upload avatar image.'
+        msg: err instanceof Error ? err.message : 'Could not open that image file.'
+      });
+    }
+  };
+
+  const handleConfirmAvatarCrop = async ({ blob, dataUrl }: { blob: Blob; dataUrl: string }) => {
+    setUploadingAvatar(true);
+    setFeedback(null);
+    try {
+      const path = `avatars/${user.uid}/avatar_${Date.now()}.jpg`;
+      const { url, usedFallback } = await uploadOrCompressAvatar(blob, dataUrl, path);
+      setPhotoURL(url);
+      setCropOpen(false);
+      setCropSource(null);
+      setFeedback({
+        type: 'ok',
+        msg: usedFallback
+          ? 'Cropped photo ready! Click Save profile to persist it to your account.'
+          : 'Cropped photo uploaded! Click Save profile to apply it.'
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        msg: err instanceof Error ? err.message : 'Could not save cropped avatar image.'
       });
     } finally {
       setUploadingAvatar(false);
@@ -194,19 +226,25 @@ export default function ProfileSettings({
       setFeedback({ type: 'error', msg: 'Display name cannot be empty.' });
       return;
     }
-    const cleanPhoto = photoURL.trim() ? sanitizePhotoUrl(photoURL) : '';
-    if (photoURL.trim() && !cleanPhoto) {
-      setFeedback({ type: 'error', msg: 'Avatar URL must start with https:// or http://.' });
+    const rawPhoto = photoURL.trim();
+    if (rawPhoto && !isSafeAvatarUrl(rawPhoto)) {
+      setFeedback({
+        type: 'error',
+        msg: 'Avatar must be a valid HTTPS URL or a cropped uploaded photo.'
+      });
       return;
     }
 
     setSaving(true);
     setFeedback(null);
     try {
-      await updateProfile(user, {
-        displayName: trimmedName,
-        photoURL: cleanPhoto || null
-      });
+      if (isAuthSafePhotoUrl(rawPhoto)) {
+        await updateProfile(user, { displayName: trimmedName, photoURL: rawPhoto });
+      } else if (!rawPhoto) {
+        await updateProfile(user, { displayName: trimmedName, photoURL: null });
+      } else {
+        await updateProfile(user, { displayName: trimmedName });
+      }
 
       // Keep Firestore profile document aligned with firestore.rules schema
       if (user.email && user.emailVerified) {
@@ -215,6 +253,7 @@ export default function ProfileSettings({
         if (snap.exists()) {
           await updateDoc(profileRef, {
             displayName: trimmedName,
+            photoUrl: rawPhoto,
             updatedAt: serverTimestamp()
           });
         } else {
@@ -225,6 +264,7 @@ export default function ProfileSettings({
             uid: user.uid,
             displayName: trimmedName,
             email: user.email,
+            photoUrl: rawPhoto,
             authProvider,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp()
@@ -376,24 +416,42 @@ export default function ProfileSettings({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-medium text-white cursor-pointer disabled:opacity-50"
               >
                 <Upload className="w-3.5 h-3.5" />
-                <span>{uploadingAvatar ? 'Uploading…' : 'Upload photo'}</span>
+                <span>{uploadingAvatar ? 'Saving…' : 'Upload & crop'}</span>
               </button>
               {photoURL && (
-                <button
-                  type="button"
-                  onClick={() => setPhotoURL('')}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-white/[0.08] text-xs font-medium text-[#b8b8c2] hover:text-red-300 hover:border-red-500/35 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Remove</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={uploadingAvatar}
+                    onClick={() => {
+                      setCropSource(photoURL);
+                      setCropOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-medium text-white cursor-pointer disabled:opacity-50"
+                  >
+                    <Crop className="w-3.5 h-3.5" />
+                    <span>Crop &amp; zoom</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPhotoURL('')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-white/[0.08] text-xs font-medium text-[#b8b8c2] hover:text-red-300 hover:border-red-500/35 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Remove</span>
+                  </button>
+                </>
               )}
             </div>
             <input
               type="url"
               className={inputCls}
-              placeholder="Or paste an https:// image URL"
-              value={photoURL}
+              placeholder={
+                photoURL.startsWith('data:')
+                  ? 'Cropped photo attached (or paste an https:// URL to replace)'
+                  : 'Or paste an https:// image URL'
+              }
+              value={photoURL.startsWith('data:') ? '' : photoURL}
               onChange={e => setPhotoURL(e.target.value)}
             />
           </div>
@@ -565,6 +623,18 @@ export default function ProfileSettings({
           </button>
         </div>
       </div>
+
+      <AvatarCropModal
+        open={cropOpen}
+        source={cropSource}
+        title="Crop & zoom profile picture"
+        busy={uploadingAvatar}
+        onCancel={() => {
+          setCropOpen(false);
+          setCropSource(null);
+        }}
+        onConfirm={handleConfirmAvatarCrop}
+      />
     </div>
   );
 }

@@ -47,6 +47,13 @@
           "minLength": 0,
           "maxLength": 40
         },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional profile avatar URL (HTTPS URL or compact cropped base64 image fallback).",
+          "minLength": 0,
+          "maxLength": 90000,
+          "pattern": "^(https?://|/|data:image/(png|jpeg|webp|gif);base64,).*"
+        },
         "mrr": {
           "type": "number",
           "description": "Optional monthly recurring revenue attributed to this customer (USD)."

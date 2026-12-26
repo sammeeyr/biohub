@@ -32,6 +32,7 @@ import {
 } from 'firebase/firestore';
 import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
 import { db, handleFirestoreError, OperationType, storage } from './firebase';
+import { uploadImageToR2 } from './r2Upload';
 import { BUILTIN_ASSETS, SiteConfig } from './siteConfig';
 import {
   DEFAULT_PAYMENT_SETTINGS,
@@ -285,6 +286,11 @@ export default function AdminStorefrontSection({
 
     try {
       for (const file of validFiles) {
+        const r2Url = await uploadImageToR2(file, 'product');
+        if (r2Url) {
+          uploadedUrls.push(r2Url);
+          continue;
+        }
         const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64);
         const path = `product-media/${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${safeName}`;
         const target = storageRef(storage, path);

@@ -9,31 +9,37 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express, { Request, Response } from 'express';
 import { createServer as createViteServer } from 'vite';
-import { getApp, getApps, initializeApp } from 'firebase-admin/app';
+import { App as AdminApp, getApp, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Firestore } from 'firebase-admin/firestore';
+import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 
 interface FirebaseAppletConfig {
   projectId: string;
   firestoreDatabaseId?: string;
 }
 
-function initAdminDb(): Firestore | null {
+function initAdminServices(): { adminApp: AdminApp | null; adminDb: Firestore | null } {
   try {
     const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (!fs.existsSync(configPath)) return null;
+    if (!fs.existsSync(configPath)) return { adminApp: null, adminDb: null };
     const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8')) as FirebaseAppletConfig;
-    if (!cfg.projectId || cfg.projectId === 'remixed-project-id') return null;
+    if (!cfg.projectId || cfg.projectId === 'remixed-project-id') {
+      return { adminApp: null, adminDb: null };
+    }
     const adminApp = getApps().length ? getApp() : initializeApp({ projectId: cfg.projectId });
-    return cfg.firestoreDatabaseId && cfg.firestoreDatabaseId !== '(default)'
-      ? getFirestore(adminApp, cfg.firestoreDatabaseId)
-      : getFirestore(adminApp);
+    const adminDb =
+      cfg.firestoreDatabaseId && cfg.firestoreDatabaseId !== '(default)'
+        ? getFirestore(adminApp, cfg.firestoreDatabaseId)
+        : getFirestore(adminApp);
+    return { adminApp, adminDb };
   } catch (err) {
     console.warn('Firebase Admin initialization skipped:', err instanceof Error ? err.message : String(err));
-    return null;
+    return { adminApp: null, adminDb: null };
   }
 }
 
-const adminDb = initAdminDb();
+const { adminApp, adminDb } = initAdminServices();
 
 interface RawBodyRequest extends Request {
   rawBody?: Buffer;
@@ -242,6 +248,110 @@ async function sendResendEmail(params: {
   return res.ok;
 }
 
+const R2_ACCOUNT_ID_PATTERN = /^[a-zA-Z0-9_-]{8,64}$/;
+const R2_BUCKET_PATTERN = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
+const UPLOAD_KIND_FOLDERS: Record<string, { folder: string; maxBytes: number }> = {
+  avatar: { folder: 'avatars', maxBytes: 2 * 1024 * 1024 },
+  banner: { folder: 'banners', maxBytes: 5 * 1024 * 1024 },
+  logo: { folder: 'logos', maxBytes: 5 * 1024 * 1024 },
+  product: { folder: 'products', maxBytes: 5 * 1024 * 1024 }
+};
+
+interface R2Config {
+  accountId: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  bucketName: string;
+  publicBaseUrl: string;
+}
+
+let cachedR2Client: { key: string; client: S3Client } | null = null;
+
+function getR2Config(): R2Config | null {
+  const accountId = (process.env.R2_ACCOUNT_ID || '').trim();
+  const accessKeyId = (process.env.R2_ACCESS_KEY_ID || '').trim();
+  const secretAccessKey = (process.env.R2_SECRET_ACCESS_KEY || '').trim();
+  const bucketName = (process.env.R2_BUCKET_NAME || '').trim();
+  const publicBaseUrl = (process.env.R2_PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
+
+  if (!accountId || !accessKeyId || !secretAccessKey || !bucketName || !publicBaseUrl) {
+    return null;
+  }
+  if (!R2_ACCOUNT_ID_PATTERN.test(accountId) || !R2_BUCKET_PATTERN.test(bucketName)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(publicBaseUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+  } catch {
+    return null;
+  }
+  return { accountId, accessKeyId, secretAccessKey, bucketName, publicBaseUrl };
+}
+
+function getR2Client(cfg: R2Config): S3Client {
+  const cacheKey = `${cfg.accountId}:${cfg.accessKeyId}:${cfg.bucketName}`;
+  if (cachedR2Client && cachedR2Client.key === cacheKey) {
+    return cachedR2Client.client;
+  }
+  const client = new S3Client({
+    region: 'auto',
+    endpoint: `https://${cfg.accountId}.r2.cloudflarestorage.com`,
+    credentials: {
+      accessKeyId: cfg.accessKeyId,
+      secretAccessKey: cfg.secretAccessKey
+    }
+  });
+  cachedR2Client = { key: cacheKey, client };
+  return client;
+}
+
+function detectRasterImage(buf: Buffer): { mime: string; ext: string } | null {
+  if (buf.length < 12) return null;
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { mime: 'image/jpeg', ext: 'jpg' };
+  }
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return { mime: 'image/png', ext: 'png' };
+  }
+  // GIF: GIF87a or GIF89a
+  if (
+    buf[0] === 0x47 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x38 &&
+    (buf[4] === 0x37 || buf[4] === 0x39) &&
+    buf[5] === 0x61
+  ) {
+    return { mime: 'image/gif', ext: 'gif' };
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return { mime: 'image/webp', ext: 'webp' };
+  }
+  return null;
+}
+
 function getCapabilities() {
   return {
     paystack: Boolean((process.env.PAYSTACK_SECRET_KEY || '').trim()),
@@ -252,13 +362,125 @@ function getCapabilities() {
     ),
     email: Boolean(
       (process.env.RESEND_API_KEY || '').trim() && (process.env.NOTIFY_FROM_EMAIL || '').trim()
-    )
+    ),
+    r2: Boolean(getR2Config())
   };
 }
 
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+
+  // Route-scoped larger JSON parser strictly for authenticated R2 image uploads
+  app.post(
+    '/api/uploads/r2',
+    express.json({ limit: '8mb' }),
+    async (req: Request, res: Response) => {
+      const clientIp = req.ip || 'unknown';
+      if (!checkRateLimit(`r2-ip:${clientIp}`, 35, 60_000)) {
+        res.status(429).json({ error: 'Too many upload requests. Please wait a moment.' });
+        return;
+      }
+
+      const r2 = getR2Config();
+      if (!r2) {
+        res.status(503).json({
+          configured: false,
+          error: 'Cloudflare R2 storage is not configured yet.'
+        });
+        return;
+      }
+
+      if (!adminApp) {
+        res.status(503).json({
+          configured: false,
+          error: 'Authentication verification is unavailable on this server.'
+        });
+        return;
+      }
+
+      const authHeader = String(req.headers.authorization || '');
+      const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      if (!idToken) {
+        res.status(401).json({ error: 'Sign in required to upload images.' });
+        return;
+      }
+
+      let uid = '';
+      try {
+        const decoded = await getAuth(adminApp).verifyIdToken(idToken);
+        uid = decoded.uid;
+      } catch {
+        res.status(401).json({ error: 'Invalid or expired sign-in token.' });
+        return;
+      }
+
+      if (!SAFE_ID_PATTERN.test(uid)) {
+        res.status(401).json({ error: 'Invalid user identifier.' });
+        return;
+      }
+
+      if (!checkRateLimit(`r2-uid:${uid}`, 25, 60_000)) {
+        res.status(429).json({ error: 'Upload rate limit reached. Please wait a minute.' });
+        return;
+      }
+
+      const body = req.body as Record<string, unknown>;
+      const kind = String(body.kind || '').toLowerCase();
+      const spec = UPLOAD_KIND_FOLDERS[kind];
+      if (!spec) {
+        res.status(400).json({ error: 'Invalid upload category.' });
+        return;
+      }
+
+      const dataUrl = typeof body.dataUrl === 'string' ? body.dataUrl.trim() : '';
+      const match = /^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl);
+      if (!match) {
+        res.status(400).json({ error: 'Only PNG, JPEG, WebP, or GIF image uploads are allowed.' });
+        return;
+      }
+
+      const buf = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+      if (buf.length === 0 || buf.length > spec.maxBytes) {
+        const mb = Math.round(spec.maxBytes / (1024 * 1024));
+        res.status(413).json({ error: `Image must be under ${mb} MB.` });
+        return;
+      }
+
+      const detected = detectRasterImage(buf);
+      if (!detected) {
+        res.status(400).json({ error: 'File contents do not match a valid raster image.' });
+        return;
+      }
+
+      const objectKey = `${spec.folder}/${uid}/${Date.now()}_${crypto.randomBytes(8).toString('hex')}.${detected.ext}`;
+      try {
+        const s3 = getR2Client(r2);
+        await s3.send(
+          new PutObjectCommand({
+            Bucket: r2.bucketName,
+            Key: objectKey,
+            Body: buf,
+            ContentType: detected.mime,
+            CacheControl: 'public, max-age=31536000, immutable'
+          })
+        );
+        res.status(201).json({
+          configured: true,
+          url: `${r2.publicBaseUrl}/${objectKey}`,
+          key: objectKey,
+          contentType: detected.mime,
+          size: buf.length
+        });
+      } catch (err) {
+        console.warn(
+          'Cloudflare R2 upload failed:',
+          err instanceof Error ? err.message : String(err)
+        );
+        res.status(502).json({ error: 'Could not upload image to Cloudflare R2 right now.' });
+      }
+    }
+  );
 
   // Capture raw request bytes for webhook HMAC signature verification
   app.use(
@@ -269,6 +491,11 @@ async function startServer() {
       }
     })
   );
+
+  // 0. Public upload storage status (never exposes secrets, bucket name, or account ID)
+  app.get('/api/uploads/status', (_req: Request, res: Response) => {
+    res.json({ r2: Boolean(getR2Config()) });
+  });
 
   // 1. Public capability flags (never exposes secret values)
   app.get('/api/payments/capabilities', (_req: Request, res: Response) => {

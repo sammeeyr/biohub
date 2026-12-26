@@ -112,9 +112,15 @@ service cloud.firestore {
         email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
     }
 
+    function isValidAvatarUrl(url) {
+      return url is string &&
+        url.size() <= 90000 &&
+        (url == '' || url.matches('^(https?://|/|data:image/(png|jpeg|webp|gif);base64,).*'));
+    }
+
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'authProvider', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'displayName', 'email', 'authProvider', 'plan', 'status', 'handle', 'mrr', 'notes', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'authProvider', 'plan', 'status', 'handle', 'photoUrl', 'mrr', 'notes', 'createdAt', 'updatedAt']) &&
         data.uid is string &&
         isValidId(data.uid) &&
         data.uid == userId &&
@@ -126,6 +132,7 @@ service cloud.firestore {
         (!('plan' in data) || data.plan in ['free', 'pro', 'agency']) &&
         (!('status' in data) || data.status in ['active', 'trial', 'suspended']) &&
         (!('handle' in data) || (data.handle is string && data.handle.size() <= 40)) &&
+        (!('photoUrl' in data) || isValidAvatarUrl(data.photoUrl)) &&
         (!('mrr' in data) || (data.mrr is number && data.mrr >= 0 && data.mrr <= 100000)) &&
         (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
         data.createdAt is timestamp &&
@@ -562,6 +569,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time && (
           (isOwner(userId) && (
             incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']) ||
             (incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'handle', 'updatedAt']) &&
               (!('handle' in incoming()) || incoming().handle == '' ||
                 (isValidHandle(incoming().handle) &&
