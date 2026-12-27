@@ -419,11 +419,13 @@ export default function WebsiteContactPage({
                   {initialProject && (
                     <div className="rounded-2xl bg-[#fff8f6] border border-[#ff1717]/25 p-3.5 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <img
-                          src={initialProject.image}
-                          alt={initialProject.imageAlt}
-                          className="w-12 h-10 rounded-lg object-cover object-top border border-[#e8e4dc] shrink-0 bg-[#f3efe7]"
-                        />
+                        {initialProject.image?.trim() ? (
+                          <img
+                            src={initialProject.image.trim()}
+                            alt={initialProject.imageAlt}
+                            className="w-12 h-10 rounded-lg object-cover object-top border border-[#e8e4dc] shrink-0 bg-[#f3efe7]"
+                          />
+                        ) : null}
                         <div className="min-w-0">
                           <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#ff1717]">
                             Pre-filled from project reference

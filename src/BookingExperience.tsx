@@ -35,11 +35,16 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import {
+  BOOKING_THEMES,
   BookingProfile,
+  BookingReviewSample,
   BookingService,
   BookingStaffMember,
+  BookingThemeId,
   DEFAULT_BOOKING_PROFILE,
   DEFAULT_OPENING_HOURS,
+  HEALTH_SPECIALTY_PACKS,
+  HealthSpecialtyId,
   SAMPLE_SPA_REVIEWS,
   STARTER_SPA_SERVICES,
   STARTER_SPA_STAFF,
@@ -48,7 +53,8 @@ import {
   formatBookingPrice,
   formatDuration,
   formatHour12,
-  generateBookingRef
+  generateBookingRef,
+  getBookingTheme
 } from './bookingTypes';
 
 interface BookingExperienceProps {
@@ -77,13 +83,17 @@ function SafeSpaImg({
   alt: string;
   className?: string;
 }) {
+  const cleanSrc = (src ?? '').trim();
   const [failed, setFailed] = useState(false);
-  if (!src || failed) {
+  useEffect(() => {
+    setFailed(false);
+  }, [cleanSrc]);
+  if (!cleanSrc || failed) {
     return (
       <div
         role="img"
         aria-label={alt}
-        className={`w-full h-full flex items-center justify-center bg-[#f1f0ee] text-[#8d8a84] ${className}`}
+        className={`w-full h-full flex items-center justify-center bg-[var(--bk-surface-alt,#f1f0ee)] text-[var(--bk-muted,#8d8a84)] ${className}`}
       >
         <ImageIcon className="w-6 h-6" aria-hidden="true" />
       </div>
@@ -91,7 +101,7 @@ function SafeSpaImg({
   }
   return (
     <img
-      src={src}
+      src={cleanSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
@@ -113,12 +123,14 @@ export default function BookingExperience({
   fallbackVenueName
 }: BookingExperienceProps) {
   const [loading, setLoading] = useState(Boolean(ownerUid));
+  const [specialtyId, setSpecialtyId] = useState<HealthSpecialtyId>('spa');
   const [profile, setProfile] = useState<BookingProfile>(() => ({
     ...DEFAULT_BOOKING_PROFILE,
     venueName: fallbackVenueName || DEFAULT_BOOKING_PROFILE.venueName
   }));
   const [services, setServices] = useState<BookingService[]>(ownerUid ? [] : STARTER_SPA_SERVICES);
   const [staff, setStaff] = useState<BookingStaffMember[]>(ownerUid ? [] : STARTER_SPA_STAFF);
+  const [reviews, setReviews] = useState<BookingReviewSample[]>(ownerUid ? [] : SAMPLE_SPA_REVIEWS);
 
   // Venue UI state
   const [selectedCategory, setSelectedCategory] = useState<string>('Featured');
@@ -163,6 +175,9 @@ export default function BookingExperience({
 
         if (profSnap.exists()) {
           const d = profSnap.data() as Partial<BookingProfile>;
+          const validThemeId = BOOKING_THEMES.some(t => t.id === d.themeId)
+            ? (d.themeId as BookingThemeId)
+            : 'linen';
           setProfile({
             venueName: d.venueName || fallbackVenueName || DEFAULT_BOOKING_PROFILE.venueName,
             tagline: d.tagline ?? '',
@@ -174,6 +189,7 @@ export default function BookingExperience({
             reviewCount: typeof d.reviewCount === 'number' ? d.reviewCount : 0,
             policy: d.policy ?? DEFAULT_BOOKING_PROFILE.policy,
             depositNote: d.depositNote ?? DEFAULT_BOOKING_PROFILE.depositNote,
+            themeId: validThemeId,
             galleryUrls:
               Array.isArray(d.galleryUrls) && d.galleryUrls.length > 0
                 ? d.galleryUrls
@@ -185,6 +201,7 @@ export default function BookingExperience({
           setProfile({
             ...DEFAULT_BOOKING_PROFILE,
             venueName: fallbackVenueName || DEFAULT_BOOKING_PROFILE.venueName,
+            themeId: 'linen',
             rating: 5,
             reviewCount: 0
           });
@@ -438,11 +455,61 @@ export default function BookingExperience({
     return `${DAY_NAMES[dt.getDay()]}, ${dt.getDate()} ${SHORT_MONTHS[dt.getMonth()]} ${dt.getFullYear()}`;
   }, [selectedDateIso]);
 
+  const handleSelectSpecialty = (nextId: HealthSpecialtyId) => {
+    const pack = HEALTH_SPECIALTY_PACKS.find(p => p.id === nextId);
+    if (!pack) return;
+    setSpecialtyId(nextId);
+    setProfile({ ...pack.profile, themeId: pack.themeId });
+    setServices(pack.services);
+    setStaff(pack.staff);
+    setReviews(pack.reviews);
+    setSelectedCategory('Featured');
+    setSelectedServiceIds([]);
+    setSelectedStaffId('any');
+    setSelectedSlot('');
+    setStep('venue');
+  };
+
+  const handleSelectDemoTheme = (nextThemeId: BookingThemeId) => {
+    setProfile(prev => ({ ...prev, themeId: nextThemeId }));
+  };
+
+  const theme = getBookingTheme(profile.themeId);
+  const openColorCls = theme.isDark ? 'text-emerald-300' : 'text-[#0f766e]';
+  const closedColorCls = theme.isDark ? 'text-amber-300' : 'text-[#b45309]';
+  const checkCircleCls = theme.isDark
+    ? 'bg-emerald-400/15 text-emerald-300'
+    : 'bg-[#0f766e]/10 text-[#0f766e]';
+  const errorBoxCls = theme.isDark
+    ? 'text-red-200 bg-red-950/60 border-red-500/40'
+    : 'text-red-700 bg-red-50 border-red-200';
+  const rootThemeStyle = {
+    '--bk-bg': theme.bg,
+    '--bk-header': theme.headerBg,
+    '--bk-surface': theme.surface,
+    '--bk-surface-alt': theme.surfaceAlt,
+    '--bk-ink': theme.ink,
+    '--bk-muted': theme.muted,
+    '--bk-border': theme.border,
+    '--bk-accent': theme.accent,
+    '--bk-accent-text': theme.accentText,
+    '--bk-display': theme.displayFont,
+    backgroundImage:
+      theme.id === 'classic'
+        ? undefined
+        : theme.isDark
+        ? 'radial-gradient(circle at 12% 10%, rgba(201,181,126,0.08), transparent 45%), radial-gradient(circle at 88% 85%, rgba(167,196,160,0.06), transparent 42%)'
+        : 'radial-gradient(circle at 12% 8%, rgba(74,90,68,0.05), transparent 42%), radial-gradient(circle at 86% 88%, rgba(126,70,77,0.04), transparent 42%)'
+  } as React.CSSProperties;
+
   if (loading) {
     return (
-      <div className="min-h-[420px] w-full bg-white text-[#111114] rounded-3xl flex flex-col items-center justify-center gap-3 p-10">
-        <div className="w-7 h-7 rounded-full border-2 border-neutral-200 border-t-[#111114] animate-spin" />
-        <p className="text-sm text-[#6b6b76]">Loading booking menu…</p>
+      <div
+        style={rootThemeStyle}
+        className="min-h-[420px] w-full bg-[var(--bk-bg)] text-[var(--bk-ink)] rounded-3xl flex flex-col items-center justify-center gap-3 p-10"
+      >
+        <div className="w-7 h-7 rounded-full border-2 border-[var(--bk-border)] border-t-[var(--bk-accent)] animate-spin" />
+        <p className="text-sm text-[var(--bk-muted)]">Loading booking menu…</p>
       </div>
     );
   }
@@ -452,52 +519,52 @@ export default function BookingExperience({
   const isBookingFlow = step !== 'venue';
 
   const summaryPanel = (
-    <div className="rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6 space-y-5 shadow-[0_8px_30px_rgba(0,0,0,0.04)]">
+    <div className="rounded-2xl border border-[var(--bk-border)] bg-[var(--bk-surface)] p-5 sm:p-6 space-y-5 shadow-[0_8px_30px_rgba(0,0,0,0.06)]">
       {/* Venue Header */}
       <div className="flex items-start gap-3.5">
-        <div className="w-16 h-16 rounded-xl overflow-hidden shrink-0 bg-neutral-100">
+        <div className="w-16 h-16 rounded-xl overflow-hidden shrink-0 bg-[var(--bk-surface-alt)]">
           <SafeSpaImg src={gallery[0]} alt={profile.venueName} className="w-full h-full object-cover" />
         </div>
         <div className="min-w-0 flex-1 space-y-1">
-          <h3 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-[#111114] leading-tight truncate">
+          <h3 className="font-[var(--bk-display)] text-base font-bold text-[var(--bk-ink)] leading-tight truncate">
             {profile.venueName}
           </h3>
           {profile.reviewCount > 0 && (
-            <div className="flex items-center gap-1 text-xs text-[#111114] font-semibold">
-              <Star className="w-3.5 h-3.5 fill-[#111114] text-[#111114]" aria-hidden="true" />
+            <div className="flex items-center gap-1 text-xs text-[var(--bk-ink)] font-semibold">
+              <Star className="w-3.5 h-3.5 fill-[var(--bk-accent)] text-[var(--bk-accent)]" aria-hidden="true" />
               <span className="tabular-nums">{profile.rating.toFixed(1)}</span>
-              <span className="font-normal text-[#6b6b76] tabular-nums">({profile.reviewCount})</span>
+              <span className="font-normal text-[var(--bk-muted)] tabular-nums">({profile.reviewCount})</span>
             </div>
           )}
           {venueAddressLine && (
-            <p className="text-xs text-[#6b6b76] leading-snug truncate">{venueAddressLine}</p>
+            <p className="text-xs text-[var(--bk-muted)] leading-snug truncate">{venueAddressLine}</p>
           )}
         </div>
       </div>
 
       {/* Selected Services List */}
-      <div className="border-t border-neutral-200 pt-4 space-y-3">
+      <div className="border-t border-[var(--bk-border)] pt-4 space-y-3">
         {selectedServices.length === 0 ? (
-          <p className="text-sm text-[#6b6b76]">No services selected yet</p>
+          <p className="text-sm text-[var(--bk-muted)]">No services selected yet</p>
         ) : (
           <ul className="space-y-3">
             {selectedServices.map(svc => (
               <li key={svc.id} className="flex items-start justify-between gap-3 text-sm">
                 <div className="min-w-0">
-                  <div className="font-semibold text-[#111114] leading-snug">{svc.name}</div>
-                  <div className="text-xs text-[#6b6b76] mt-0.5 tabular-nums">
+                  <div className="font-semibold text-[var(--bk-ink)] leading-snug">{svc.name}</div>
+                  <div className="text-xs text-[var(--bk-muted)] mt-0.5 tabular-nums">
                     {formatDuration(svc.durationMinutes)}
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-semibold text-[#111114] tabular-nums">
+                  <span className="font-semibold text-[var(--bk-ink)] tabular-nums">
                     {formatBookingPrice(svc.price, profile.currency)}
                   </span>
                   <button
                     type="button"
                     onClick={() => toggleService(svc.id)}
                     aria-label={`Remove ${svc.name}`}
-                    className="w-6 h-6 rounded-full hover:bg-neutral-100 text-[#6b6b76] hover:text-[#111114] flex items-center justify-center cursor-pointer"
+                    className="w-6 h-6 rounded-full hover:bg-[var(--bk-surface-alt)] text-[var(--bk-muted)] hover:text-[var(--bk-ink)] flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -510,17 +577,17 @@ export default function BookingExperience({
 
       {/* Selected Professional & Time */}
       {(step === 'datetime' || step === 'confirm') && selectedServices.length > 0 && (
-        <div className="border-t border-neutral-200 pt-3.5 space-y-1.5 text-xs text-[#4b4b54]">
+        <div className="border-t border-[var(--bk-border)] pt-3.5 space-y-1.5 text-xs text-[var(--bk-muted)]">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[#6b6b76]">Professional</span>
-            <span className="font-semibold text-[#111114]">
+            <span>Professional</span>
+            <span className="font-semibold text-[var(--bk-ink)]">
               {selectedStaff ? selectedStaff.name : 'Any professional'}
             </span>
           </div>
           {selectedSlot && (
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[#6b6b76]">Date &amp; time</span>
-              <span className="font-semibold text-[#111114] text-right">
+              <span>Date &amp; time</span>
+              <span className="font-semibold text-[var(--bk-ink)] text-right">
                 {formattedSelectedDate} · {selectedSlot}
               </span>
             </div>
@@ -530,12 +597,12 @@ export default function BookingExperience({
 
       {/* Subtotal */}
       {selectedServices.length > 0 && (
-        <div className="border-t border-neutral-200 pt-3.5 flex items-center justify-between">
+        <div className="border-t border-[var(--bk-border)] pt-3.5 flex items-center justify-between">
           <div>
-            <div className="text-sm font-bold text-[#111114]">Total</div>
-            <div className="text-xs text-[#6b6b76] tabular-nums">{formatDuration(totalDuration)}</div>
+            <div className="text-sm font-bold text-[var(--bk-ink)]">Total</div>
+            <div className="text-xs text-[var(--bk-muted)] tabular-nums">{formatDuration(totalDuration)}</div>
           </div>
-          <div className="font-['Bricolage_Grotesque',sans-serif] text-lg font-extrabold text-[#111114] tabular-nums">
+          <div className="font-[var(--bk-display)] text-lg font-extrabold text-[var(--bk-ink)] tabular-nums">
             {formatBookingPrice(totalPrice, profile.currency)}
           </div>
         </div>
@@ -546,7 +613,7 @@ export default function BookingExperience({
         <button
           type="button"
           onClick={() => openBookingStep(selectedServices.length > 0 ? 'staff' : 'services')}
-          className="w-full min-h-[48px] px-5 py-3 rounded-full bg-[#111114] hover:bg-[#2a2a30] text-sm font-semibold text-white transition-colors cursor-pointer"
+          className="w-full min-h-[48px] px-5 py-3 rounded-full bg-[var(--bk-accent)] hover:opacity-90 text-sm font-semibold text-[var(--bk-accent-text)] transition-opacity cursor-pointer"
         >
           {selectedServices.length > 0
             ? `Continue (${selectedServices.length} selected)`
@@ -558,7 +625,7 @@ export default function BookingExperience({
           type="button"
           disabled={selectedServices.length === 0}
           onClick={() => openBookingStep(staff.length > 0 ? 'staff' : 'datetime')}
-          className="w-full min-h-[48px] px-5 py-3 rounded-full bg-[#111114] hover:bg-[#2a2a30] disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold text-white transition-colors cursor-pointer"
+          className="w-full min-h-[48px] px-5 py-3 rounded-full bg-[var(--bk-accent)] hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold text-[var(--bk-accent-text)] transition-opacity cursor-pointer"
         >
           Continue
         </button>
@@ -567,7 +634,7 @@ export default function BookingExperience({
         <button
           type="button"
           onClick={() => openBookingStep('datetime')}
-          className="w-full min-h-[48px] px-5 py-3 rounded-full bg-[#111114] hover:bg-[#2a2a30] text-sm font-semibold text-white transition-colors cursor-pointer"
+          className="w-full min-h-[48px] px-5 py-3 rounded-full bg-[var(--bk-accent)] hover:opacity-90 text-sm font-semibold text-[var(--bk-accent-text)] transition-opacity cursor-pointer"
         >
           Continue
         </button>
@@ -577,7 +644,7 @@ export default function BookingExperience({
           type="button"
           disabled={!selectedSlot}
           onClick={() => openBookingStep('confirm')}
-          className="w-full min-h-[48px] px-5 py-3 rounded-full bg-[#111114] hover:bg-[#2a2a30] disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold text-white transition-colors cursor-pointer"
+          className="w-full min-h-[48px] px-5 py-3 rounded-full bg-[var(--bk-accent)] hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold text-[var(--bk-accent-text)] transition-opacity cursor-pointer"
         >
           Continue
         </button>
@@ -587,7 +654,7 @@ export default function BookingExperience({
           type="submit"
           form="lynk-booking-confirm-form"
           disabled={submitting}
-          className="w-full min-h-[48px] px-5 py-3 rounded-full bg-[#111114] hover:bg-[#2a2a30] disabled:opacity-50 text-sm font-semibold text-white transition-colors cursor-pointer"
+          className="w-full min-h-[48px] px-5 py-3 rounded-full bg-[var(--bk-accent)] hover:opacity-90 disabled:opacity-50 text-sm font-semibold text-[var(--bk-accent-text)] transition-opacity cursor-pointer"
         >
           {submitting ? 'Confirming…' : 'Confirm booking'}
         </button>
@@ -595,7 +662,7 @@ export default function BookingExperience({
 
       {/* Venue Hours Quick Accordion (shown on venue overview) */}
       {step === 'venue' && (
-        <div className="border-t border-neutral-200 pt-4 space-y-3 text-xs text-[#4b4b54]">
+        <div className="border-t border-[var(--bk-border)] pt-4 space-y-3 text-xs text-[var(--bk-muted)]">
           <button
             type="button"
             onClick={() => setHoursOpen(v => !v)}
@@ -603,20 +670,20 @@ export default function BookingExperience({
             className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
           >
             <span className="inline-flex items-center gap-2">
-              <Clock className="w-4 h-4 text-[#6b6b76] shrink-0" aria-hidden="true" />
+              <Clock className="w-4 h-4 text-[var(--bk-muted)] shrink-0" aria-hidden="true" />
               <span>
-                <strong className={todayHours?.closed ? 'text-[#b45309]' : 'text-[#0f766e]'}>
+                <strong className={todayHours?.closed ? closedColorCls : openColorCls}>
                   {todayHours?.closed ? 'Closed today' : 'Open today'}
                 </strong>{' '}
                 {!todayHours?.closed && (
-                  <span className="text-[#6b6b76]">
+                  <span className="text-[var(--bk-muted)]">
                     until {formatHour12(todayHours.close)}
                   </span>
                 )}
               </span>
             </span>
             <ChevronDown
-              className={`w-4 h-4 text-[#6b6b76] transition-transform ${hoursOpen ? 'rotate-180' : ''}`}
+              className={`w-4 h-4 text-[var(--bk-muted)] transition-transform ${hoursOpen ? 'rotate-180' : ''}`}
               aria-hidden="true"
             />
           </button>
@@ -627,7 +694,7 @@ export default function BookingExperience({
                 <li
                   key={row.day}
                   className={`flex items-center justify-between gap-2 ${
-                    row.day === todayName ? 'font-bold text-[#111114]' : 'text-[#6b6b76]'
+                    row.day === todayName ? 'font-bold text-[var(--bk-ink)]' : 'text-[var(--bk-muted)]'
                   }`}
                 >
                   <span>{row.day}</span>
@@ -641,13 +708,13 @@ export default function BookingExperience({
 
           {venueAddressLine && (
             <div className="flex items-start gap-2">
-              <MapPin className="w-4 h-4 text-[#6b6b76] shrink-0 mt-0.5" aria-hidden="true" />
-              <span className="text-[#4b4b54] leading-snug">{venueAddressLine}</span>
+              <MapPin className="w-4 h-4 text-[var(--bk-muted)] shrink-0 mt-0.5" aria-hidden="true" />
+              <span className="text-[var(--bk-muted)] leading-snug">{venueAddressLine}</span>
             </div>
           )}
 
           {profile.depositNote && (
-            <p className="text-[11px] text-[#6b6b76] pt-1">{profile.depositNote}</p>
+            <p className="text-[11px] text-[var(--bk-muted)] pt-1">{profile.depositNote}</p>
           )}
         </div>
       )}
@@ -656,12 +723,16 @@ export default function BookingExperience({
 
   return (
     <div
-      className={`w-full bg-white text-[#111114] font-['Instrument_Sans',system-ui,sans-serif] ${
+      style={rootThemeStyle}
+      className={`w-full bg-[var(--bk-bg)] text-[var(--bk-ink)] font-['Instrument_Sans',system-ui,sans-serif] transition-colors duration-300 ${
         embedded ? 'rounded-3xl overflow-hidden shadow-2xl max-w-[1160px]' : 'min-h-screen'
       }`}
     >
       {/* ==================== STICKY TOP BAR ==================== */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-neutral-200">
+      <header
+        style={{ backgroundColor: 'var(--bk-header)' }}
+        className="sticky top-0 z-40 backdrop-blur-md border-b border-[var(--bk-border)]"
+      >
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             {(onBack || isBookingFlow) && (
@@ -676,12 +747,12 @@ export default function BookingExperience({
                   else onBack?.();
                 }}
                 aria-label="Go back"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-neutral-100 text-[#111114] cursor-pointer shrink-0"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-[var(--bk-surface-alt)] text-[var(--bk-ink)] cursor-pointer shrink-0"
               >
                 <ArrowLeft className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
-            <span className="font-['Bricolage_Grotesque',sans-serif] text-base sm:text-lg font-extrabold tracking-tight text-[#111114] truncate">
+            <span className="font-[var(--bk-display)] text-base sm:text-lg font-extrabold tracking-tight text-[var(--bk-ink)] truncate">
               {isBookingFlow && step !== 'done'
                 ? step === 'services'
                   ? 'Select services'
@@ -698,7 +769,7 @@ export default function BookingExperience({
             <>
               <nav
                 aria-label="Venue sections"
-                className="hidden md:flex items-center gap-6 text-sm font-medium text-[#52525b]"
+                className="hidden md:flex items-center gap-6 text-sm font-medium text-[var(--bk-muted)]"
               >
                 {[
                   { id: 'bk-services', label: 'Services' },
@@ -709,7 +780,7 @@ export default function BookingExperience({
                   <a
                     key={item.id}
                     href={`#${item.id}`}
-                    className="hover:text-[#111114] transition-colors whitespace-nowrap"
+                    className="hover:text-[var(--bk-ink)] transition-colors whitespace-nowrap"
                   >
                     {item.label}
                   </a>
@@ -718,7 +789,7 @@ export default function BookingExperience({
               <button
                 type="button"
                 onClick={() => openBookingStep(selectedServices.length > 0 ? 'staff' : 'services')}
-                className="min-h-[40px] px-4 py-2 rounded-full bg-[#111114] hover:bg-[#2a2a30] text-xs sm:text-sm font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[40px] px-4 py-2 rounded-full bg-[var(--bk-accent)] hover:opacity-90 text-xs sm:text-sm font-semibold text-[var(--bk-accent-text)] cursor-pointer whitespace-nowrap shrink-0 transition-opacity"
               >
                 {selectedServices.length > 0 ? `Book (${selectedServices.length})` : 'Book now'}
               </button>
@@ -728,7 +799,7 @@ export default function BookingExperience({
               type="button"
               onClick={() => openBookingStep('venue')}
               aria-label="Close booking flow"
-              className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-neutral-100 text-[#111114] cursor-pointer shrink-0"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-[var(--bk-surface-alt)] text-[var(--bk-ink)] cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -738,41 +809,98 @@ export default function BookingExperience({
 
       {/* ==================== VENUE OVERVIEW (FRESHA STYLE) ==================== */}
       {step === 'venue' && (
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-7 pb-28 sm:pb-20 space-y-10">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-6 pb-28 sm:pb-20 space-y-9">
           {!ownerUid && (
-            <div className="rounded-xl bg-[#f7f7f8] border border-neutral-200 px-4 py-2.5 text-xs text-[#4b4b54] flex flex-wrap items-center justify-between gap-2">
-              <span>Interactive booking template preview — bookings placed here are simulated demo reservations.</span>
-              <span className="font-semibold text-[#111114]">Enable Bookings in your Back Office to go live</span>
+            <div className="rounded-2xl bg-[var(--bk-surface)] border border-[var(--bk-border)] px-4 py-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-[var(--bk-muted)]">
+                  Preview specialty templates &amp; organic themes — bookings here are simulated demo reservations.
+                </span>
+                <span className="font-semibold text-[var(--bk-ink)]">
+                  Theme: {theme.name}
+                </span>
+              </div>
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div
+                  role="tablist"
+                  aria-label="Health and beauty specialties"
+                  className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]"
+                >
+                  {HEALTH_SPECIALTY_PACKS.map(pack => {
+                    const active = specialtyId === pack.id;
+                    return (
+                      <button
+                        key={pack.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => handleSelectSpecialty(pack.id)}
+                        className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                          active
+                            ? 'bg-[var(--bk-accent)] text-[var(--bk-accent-text)] border-[var(--bk-accent)]'
+                            : 'bg-transparent text-[var(--bk-muted)] border-[var(--bk-border)] hover:text-[var(--bk-ink)] hover:border-[var(--bk-accent)]'
+                        }`}
+                      >
+                        {pack.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0" role="group" aria-label="Organic color themes">
+                  {BOOKING_THEMES.map(t => {
+                    const active = theme.id === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        title={`${t.name} — ${t.vibe}`}
+                        aria-label={`Apply ${t.name} theme`}
+                        aria-pressed={active}
+                        onClick={() => handleSelectDemoTheme(t.id)}
+                        className={`w-6 h-6 rounded-full cursor-pointer transition-transform ${
+                          active
+                            ? 'scale-110 ring-2 ring-offset-2 ring-offset-[var(--bk-surface)] ring-[var(--bk-accent)]'
+                            : 'opacity-80 hover:opacity-100'
+                        }`}
+                        style={{
+                          background: `linear-gradient(135deg, ${t.bg} 45%, ${t.accent} 45%)`,
+                          border: `1px solid ${t.border}`
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
 
           {/* Title + Rating + Actions */}
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="space-y-2">
-              <h1 className="font-['Bricolage_Grotesque',sans-serif] text-3xl sm:text-5xl font-extrabold tracking-[-0.03em] text-[#111114] text-balance">
+              <h1 className="font-[var(--bk-display)] text-3xl sm:text-5xl font-bold tracking-[-0.025em] text-[var(--bk-ink)] text-balance">
                 {profile.venueName}
               </h1>
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-[#4b4b54]">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-[var(--bk-muted)]">
                 {profile.reviewCount > 0 && (
                   <>
-                    <span className="inline-flex items-center gap-1 font-bold text-[#111114] tabular-nums">
+                    <span className="inline-flex items-center gap-1 font-bold text-[var(--bk-ink)] tabular-nums">
                       <span>{profile.rating.toFixed(1)}</span>
-                      <Star className="w-3.5 h-3.5 fill-[#111114] text-[#111114]" aria-hidden="true" />
-                      <span className="font-normal text-[#6b6b76]">({profile.reviewCount})</span>
+                      <Star className="w-3.5 h-3.5 fill-[var(--bk-accent)] text-[var(--bk-accent)]" aria-hidden="true" />
+                      <span className="font-normal text-[var(--bk-muted)]">({profile.reviewCount})</span>
                     </span>
-                    <span aria-hidden="true" className="text-neutral-300">
+                    <span aria-hidden="true" className="opacity-40">
                       ·
                     </span>
                   </>
                 )}
-                <span className={todayHours?.closed ? 'text-[#b45309] font-medium' : 'text-[#0f766e] font-medium'}>
+                <span className={`${todayHours?.closed ? closedColorCls : openColorCls} font-medium`}>
                   {todayHours?.closed
                     ? 'Closed today'
                     : `Open until ${formatHour12(todayHours.close)}`}
                 </span>
                 {venueAddressLine && (
                   <>
-                    <span aria-hidden="true" className="text-neutral-300">
+                    <span aria-hidden="true" className="opacity-40">
                       ·
                     </span>
                     <span>{venueAddressLine}</span>
@@ -785,11 +913,11 @@ export default function BookingExperience({
               <button
                 type="button"
                 onClick={() => void handleShare()}
-                className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-full border border-neutral-200 hover:bg-neutral-50 text-xs font-semibold text-[#111114] cursor-pointer"
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-full border border-[var(--bk-border)] bg-[var(--bk-surface)] hover:opacity-85 text-xs font-semibold text-[var(--bk-ink)] cursor-pointer transition-opacity"
               >
                 {copiedShare ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-[#0f766e]" aria-hidden="true" />
+                    <Check className={`w-3.5 h-3.5 ${openColorCls}`} aria-hidden="true" />
                     <span>Copied</span>
                   </>
                 ) : (
@@ -804,7 +932,7 @@ export default function BookingExperience({
                 onClick={() => setFavorited(f => !f)}
                 aria-pressed={favorited}
                 aria-label="Save venue to favorites"
-                className="inline-flex items-center justify-center w-10 h-10 rounded-full border border-neutral-200 hover:bg-neutral-50 text-[#111114] cursor-pointer"
+                className="inline-flex items-center justify-center w-10 h-10 rounded-full border border-[var(--bk-border)] bg-[var(--bk-surface)] hover:opacity-85 text-[var(--bk-ink)] cursor-pointer transition-opacity"
               >
                 <Heart
                   className={`w-4 h-4 ${favorited ? 'fill-[#ff1717] text-[#ff1717]' : ''}`}
@@ -819,7 +947,7 @@ export default function BookingExperience({
             <button
               type="button"
               onClick={() => setLightboxIdx(0)}
-              className="lg:col-span-8 aspect-[16/10] lg:aspect-auto lg:h-[420px] overflow-hidden bg-neutral-100 cursor-pointer group"
+              className="lg:col-span-8 aspect-[16/10] lg:aspect-auto lg:h-[420px] overflow-hidden bg-[var(--bk-surface-alt)] cursor-pointer group"
             >
               <SafeSpaImg
                 src={gallery[0]}
@@ -831,7 +959,7 @@ export default function BookingExperience({
               <button
                 type="button"
                 onClick={() => setLightboxIdx(Math.min(1, gallery.length - 1))}
-                className="overflow-hidden bg-neutral-100 cursor-pointer group"
+                className="overflow-hidden bg-[var(--bk-surface-alt)] cursor-pointer group"
               >
                 <SafeSpaImg
                   src={gallery[1] || gallery[0]}
@@ -842,7 +970,7 @@ export default function BookingExperience({
               <button
                 type="button"
                 onClick={() => setLightboxIdx(Math.min(2, gallery.length - 1))}
-                className="overflow-hidden bg-neutral-100 cursor-pointer group"
+                className="overflow-hidden bg-[var(--bk-surface-alt)] cursor-pointer group"
               >
                 <SafeSpaImg
                   src={gallery[2] || gallery[0]}
@@ -854,7 +982,7 @@ export default function BookingExperience({
             <button
               type="button"
               onClick={() => setLightboxIdx(0)}
-              className="absolute bottom-4 right-4 min-h-[38px] px-4 rounded-full bg-white hover:bg-neutral-50 border border-neutral-200 shadow-sm text-xs font-semibold text-[#111114] cursor-pointer"
+              className="absolute bottom-4 right-4 min-h-[38px] px-4 rounded-full bg-[var(--bk-surface)] hover:opacity-95 border border-[var(--bk-border)] shadow-sm text-xs font-semibold text-[var(--bk-ink)] cursor-pointer"
             >
               See all {gallery.length} photos
             </button>
@@ -865,12 +993,12 @@ export default function BookingExperience({
             <div className="lg:col-span-8 space-y-14 min-w-0">
               {/* SERVICES */}
               <section id="bk-services" className="space-y-6 scroll-mt-24">
-                <h2 className="font-['Bricolage_Grotesque',sans-serif] text-2xl sm:text-3xl font-extrabold text-[#111114]">
+                <h2 className="font-[var(--bk-display)] text-2xl sm:text-3xl font-bold text-[var(--bk-ink)]">
                   Services
                 </h2>
 
                 {services.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-neutral-300 p-8 text-center text-sm text-[#6b6b76]">
+                  <div className="rounded-2xl border border-dashed border-[var(--bk-border)] p-8 text-center text-sm text-[var(--bk-muted)]">
                     No bookable services have been published yet. Add services from your Back Office Bookings tab.
                   </div>
                 ) : (
@@ -892,8 +1020,8 @@ export default function BookingExperience({
                             onClick={() => setSelectedCategory(cat)}
                             className={`min-h-[38px] px-4 py-1.5 rounded-full text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                               active
-                                ? 'bg-[#111114] text-white'
-                                : 'bg-transparent text-[#4b4b54] hover:bg-neutral-100'
+                                ? 'bg-[var(--bk-accent)] text-[var(--bk-accent-text)]'
+                                : 'bg-transparent text-[var(--bk-muted)] hover:bg-[var(--bk-surface-alt)] hover:text-[var(--bk-ink)]'
                             }`}
                           >
                             {cat}
@@ -911,15 +1039,15 @@ export default function BookingExperience({
                             key={svc.id}
                             className={`rounded-2xl border p-5 flex items-center justify-between gap-4 transition-colors ${
                               added
-                                ? 'border-[#111114] bg-[#fafafa]'
-                                : 'border-neutral-200 hover:border-neutral-300 bg-white'
+                                ? 'border-[var(--bk-accent)] bg-[var(--bk-surface-alt)]'
+                                : 'border-[var(--bk-border)] hover:border-[var(--bk-accent)]/60 bg-[var(--bk-surface)]'
                             }`}
                           >
                             <div className="space-y-1.5 min-w-0">
-                              <div className="font-semibold text-base text-[#111114] leading-snug">
+                              <div className="font-semibold text-base text-[var(--bk-ink)] leading-snug">
                                 {svc.name}
                               </div>
-                              <div className="text-xs text-[#6b6b76] tabular-nums">
+                              <div className="text-xs text-[var(--bk-muted)] tabular-nums">
                                 {formatDuration(svc.durationMinutes)}
                                 {svc.category && (
                                   <>
@@ -929,11 +1057,11 @@ export default function BookingExperience({
                                 )}
                               </div>
                               {svc.description && (
-                                <p className="text-xs sm:text-sm text-[#52525b] leading-relaxed max-w-xl">
+                                <p className="text-xs sm:text-sm text-[var(--bk-muted)] leading-relaxed max-w-xl">
                                   {svc.description}
                                 </p>
                               )}
-                              <div className="pt-1 text-sm font-bold text-[#111114] tabular-nums">
+                              <div className="pt-1 text-sm font-bold text-[var(--bk-ink)] tabular-nums">
                                 {formatBookingPrice(svc.price, profile.currency)}
                               </div>
                             </div>
@@ -945,8 +1073,8 @@ export default function BookingExperience({
                               aria-label={added ? `Remove ${svc.name}` : `Add ${svc.name}`}
                               className={`min-h-[40px] min-w-[78px] px-4 rounded-full border text-xs font-semibold shrink-0 cursor-pointer transition-colors inline-flex items-center justify-center gap-1 ${
                                 added
-                                  ? 'border-[#111114] bg-[#111114] text-white'
-                                  : 'border-neutral-300 bg-white hover:border-[#111114] text-[#111114]'
+                                  ? 'border-[var(--bk-accent)] bg-[var(--bk-accent)] text-[var(--bk-accent-text)]'
+                                  : 'border-[var(--bk-border)] bg-[var(--bk-surface)] hover:border-[var(--bk-accent)] text-[var(--bk-ink)]'
                               }`}
                             >
                               {added ? (
@@ -969,7 +1097,7 @@ export default function BookingExperience({
                     <button
                       type="button"
                       onClick={() => openBookingStep('services')}
-                      className="min-h-[42px] px-5 rounded-full border border-neutral-300 hover:border-[#111114] text-sm font-semibold text-[#111114] cursor-pointer"
+                      className="min-h-[42px] px-5 rounded-full border border-[var(--bk-border)] hover:border-[var(--bk-accent)] text-sm font-semibold text-[var(--bk-ink)] cursor-pointer transition-colors"
                     >
                       See all {services.length} services
                     </button>
@@ -979,8 +1107,8 @@ export default function BookingExperience({
 
               {/* TEAM */}
               {staff.length > 0 && (
-                <section id="bk-team" className="space-y-6 pt-6 border-t border-neutral-200 scroll-mt-24">
-                  <h2 className="font-['Bricolage_Grotesque',sans-serif] text-2xl sm:text-3xl font-extrabold text-[#111114]">
+                <section id="bk-team" className="space-y-6 pt-6 border-t border-[var(--bk-border)] scroll-mt-24">
+                  <h2 className="font-[var(--bk-display)] text-2xl sm:text-3xl font-bold text-[var(--bk-ink)]">
                     Team
                   </h2>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-6">
@@ -992,9 +1120,9 @@ export default function BookingExperience({
                           setSelectedStaffId(member.id);
                           openBookingStep(selectedServices.length > 0 ? 'datetime' : 'services');
                         }}
-                        className="group text-center flex flex-col items-center gap-2.5 p-3 rounded-2xl hover:bg-[#f7f7f8] transition-colors cursor-pointer"
+                        className="group text-center flex flex-col items-center gap-2.5 p-3 rounded-2xl hover:bg-[var(--bk-surface-alt)] transition-colors cursor-pointer"
                       >
-                        <div className="relative w-24 h-24 rounded-full overflow-hidden bg-neutral-100 border border-neutral-200">
+                        <div className="relative w-24 h-24 rounded-full overflow-hidden bg-[var(--bk-surface-alt)] border border-[var(--bk-border)]">
                           {member.avatarUrl ? (
                             <SafeSpaImg
                               src={member.avatarUrl}
@@ -1002,18 +1130,18 @@ export default function BookingExperience({
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center text-[#6b6b76]">
+                            <div className="w-full h-full flex items-center justify-center text-[var(--bk-muted)]">
                               <UserIcon className="w-8 h-8" aria-hidden="true" />
                             </div>
                           )}
                         </div>
                         <div className="space-y-0.5">
-                          <div className="text-sm font-bold text-[#111114]">{member.name}</div>
+                          <div className="text-sm font-bold text-[var(--bk-ink)]">{member.name}</div>
                           {member.role && (
-                            <div className="text-xs text-[#6b6b76]">{member.role}</div>
+                            <div className="text-xs text-[var(--bk-muted)]">{member.role}</div>
                           )}
-                          <div className="inline-flex items-center gap-1 text-xs font-semibold text-[#111114] tabular-nums pt-0.5">
-                            <Star className="w-3 h-3 fill-[#111114] text-[#111114]" aria-hidden="true" />
+                          <div className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--bk-ink)] tabular-nums pt-0.5">
+                            <Star className="w-3 h-3 fill-[var(--bk-accent)] text-[var(--bk-accent)]" aria-hidden="true" />
                             <span>{member.rating.toFixed(1)}</span>
                           </div>
                         </div>
@@ -1024,44 +1152,44 @@ export default function BookingExperience({
               )}
 
               {/* REVIEWS (shown on demo showcase) */}
-              {!ownerUid && (
-                <section id="bk-reviews" className="space-y-6 pt-6 border-t border-neutral-200 scroll-mt-24">
+              {!ownerUid && reviews.length > 0 && (
+                <section id="bk-reviews" className="space-y-6 pt-6 border-t border-[var(--bk-border)] scroll-mt-24">
                   <div className="flex flex-wrap items-end justify-between gap-3">
                     <div>
-                      <h2 className="font-['Bricolage_Grotesque',sans-serif] text-2xl sm:text-3xl font-extrabold text-[#111114]">
+                      <h2 className="font-[var(--bk-display)] text-2xl sm:text-3xl font-bold text-[var(--bk-ink)]">
                         Reviews
                       </h2>
-                      <div className="flex items-center gap-1.5 mt-1 text-sm text-[#4b4b54]">
-                        <span className="inline-flex items-center gap-0.5 text-[#111114]">
+                      <div className="flex items-center gap-1.5 mt-1 text-sm text-[var(--bk-muted)]">
+                        <span className="inline-flex items-center gap-0.5 text-[var(--bk-accent)]">
                           {[1, 2, 3, 4, 5].map(i => (
-                            <Star key={i} className="w-4 h-4 fill-[#111114]" aria-hidden="true" />
+                            <Star key={i} className="w-4 h-4 fill-current" aria-hidden="true" />
                           ))}
                         </span>
-                        <strong className="text-[#111114] tabular-nums">{profile.rating.toFixed(1)}</strong>
+                        <strong className="text-[var(--bk-ink)] tabular-nums">{profile.rating.toFixed(1)}</strong>
                         <span className="tabular-nums">({profile.reviewCount} sample reviews)</span>
                       </div>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                    {SAMPLE_SPA_REVIEWS.map(rev => (
+                    {reviews.map(rev => (
                       <article
                         key={rev.id}
-                        className="space-y-2.5 pb-5 border-b border-neutral-200"
+                        className="space-y-2.5 pb-5 border-b border-[var(--bk-border)]"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div>
-                            <div className="text-sm font-bold text-[#111114]">{rev.author}</div>
-                            <div className="text-xs text-[#6b6b76]">
+                            <div className="text-sm font-bold text-[var(--bk-ink)]">{rev.author}</div>
+                            <div className="text-xs text-[var(--bk-muted)]">
                               {rev.date} · {rev.service}
                             </div>
                           </div>
-                          <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#111114] tabular-nums">
-                            <Star className="w-3 h-3 fill-[#111114]" aria-hidden="true" />
+                          <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-[var(--bk-ink)] tabular-nums">
+                            <Star className="w-3 h-3 fill-[var(--bk-accent)] text-[var(--bk-accent)]" aria-hidden="true" />
                             <span>{rev.rating}.0</span>
                           </span>
                         </div>
-                        <p className="text-sm text-[#3f3f46] leading-relaxed">{rev.comment}</p>
+                        <p className="text-sm text-[var(--bk-muted)] leading-relaxed">{rev.comment}</p>
                       </article>
                     ))}
                   </div>
@@ -1069,25 +1197,25 @@ export default function BookingExperience({
               )}
 
               {/* ABOUT, HOURS & POLICIES */}
-              <section id="bk-about" className="space-y-6 pt-6 border-t border-neutral-200 scroll-mt-24">
-                <h2 className="font-['Bricolage_Grotesque',sans-serif] text-2xl sm:text-3xl font-extrabold text-[#111114]">
+              <section id="bk-about" className="space-y-6 pt-6 border-t border-[var(--bk-border)] scroll-mt-24">
+                <h2 className="font-[var(--bk-display)] text-2xl sm:text-3xl font-bold text-[var(--bk-ink)]">
                   About
                 </h2>
                 {profile.tagline && (
-                  <p className="text-sm sm:text-base text-[#3f3f46] leading-relaxed max-w-2xl">
+                  <p className="text-sm sm:text-base text-[var(--bk-muted)] leading-relaxed max-w-2xl">
                     {profile.tagline}
                   </p>
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 pt-2">
                   <div className="space-y-3">
-                    <h3 className="text-sm font-bold text-[#111114]">Opening hours</h3>
+                    <h3 className="text-sm font-bold text-[var(--bk-ink)]">Opening hours</h3>
                     <ul className="space-y-2 text-sm">
                       {profile.hours.map(row => (
                         <li
                           key={row.day}
                           className={`flex items-center justify-between gap-4 ${
-                            row.day === todayName ? 'font-bold text-[#111114]' : 'text-[#52525b]'
+                            row.day === todayName ? 'font-bold text-[var(--bk-ink)]' : 'text-[var(--bk-muted)]'
                           }`}
                         >
                           <span>{row.day}</span>
@@ -1103,25 +1231,25 @@ export default function BookingExperience({
 
                   <div className="space-y-4">
                     <div className="space-y-1.5">
-                      <h3 className="text-sm font-bold text-[#111114]">Location &amp; Contact</h3>
+                      <h3 className="text-sm font-bold text-[var(--bk-ink)]">Location &amp; Contact</h3>
                       {venueAddressLine && (
-                        <p className="text-sm text-[#52525b] flex items-start gap-2">
-                          <MapPin className="w-4 h-4 shrink-0 mt-0.5 text-[#6b6b76]" aria-hidden="true" />
+                        <p className="text-sm text-[var(--bk-muted)] flex items-start gap-2">
+                          <MapPin className="w-4 h-4 shrink-0 mt-0.5 text-[var(--bk-muted)]" aria-hidden="true" />
                           <span>{venueAddressLine}</span>
                         </p>
                       )}
                       {profile.phone && (
-                        <p className="text-sm text-[#52525b] flex items-center gap-2">
-                          <Phone className="w-4 h-4 shrink-0 text-[#6b6b76]" aria-hidden="true" />
+                        <p className="text-sm text-[var(--bk-muted)] flex items-center gap-2">
+                          <Phone className="w-4 h-4 shrink-0 text-[var(--bk-muted)]" aria-hidden="true" />
                           <span>{profile.phone}</span>
                         </p>
                       )}
                     </div>
 
                     {profile.policy && (
-                      <div className="space-y-1.5 pt-2 border-t border-neutral-200">
-                        <h3 className="text-sm font-bold text-[#111114]">Booking policy</h3>
-                        <p className="text-xs sm:text-sm text-[#52525b] leading-relaxed">
+                      <div className="space-y-1.5 pt-2 border-t border-[var(--bk-border)]">
+                        <h3 className="text-sm font-bold text-[var(--bk-ink)]">Booking policy</h3>
+                        <p className="text-xs sm:text-sm text-[var(--bk-muted)] leading-relaxed">
                           {profile.policy}
                         </p>
                       </div>
@@ -1141,7 +1269,7 @@ export default function BookingExperience({
       {step !== 'venue' && step !== 'done' && (
         <div className="max-w-[1160px] mx-auto px-4 sm:px-6 pt-6 pb-28 sm:pb-16 space-y-6">
           {/* Breadcrumb Step Indicator */}
-          <nav aria-label="Booking progress" className="flex flex-wrap items-center gap-2 text-xs text-[#6b6b76]">
+          <nav aria-label="Booking progress" className="flex flex-wrap items-center gap-2 text-xs text-[var(--bk-muted)]">
             {[
               { id: 'services' as const, label: 'Services' },
               ...(staff.length > 0 ? [{ id: 'staff' as const, label: 'Professional' }] : []),
@@ -1149,7 +1277,7 @@ export default function BookingExperience({
               { id: 'confirm' as const, label: 'Confirm' }
             ].map((item, idx) => (
               <React.Fragment key={item.id}>
-                {idx > 0 && <ChevronRight className="w-3.5 h-3.5 text-neutral-300" aria-hidden="true" />}
+                {idx > 0 && <ChevronRight className="w-3.5 h-3.5 opacity-40" aria-hidden="true" />}
                 <button
                   type="button"
                   onClick={() => {
@@ -1162,7 +1290,7 @@ export default function BookingExperience({
                     }
                   }}
                   className={`cursor-pointer ${
-                    step === item.id ? 'font-bold text-[#111114]' : 'hover:text-[#111114]'
+                    step === item.id ? 'font-bold text-[var(--bk-ink)]' : 'hover:text-[var(--bk-ink)]'
                   }`}
                 >
                   {item.label}
@@ -1182,10 +1310,10 @@ export default function BookingExperience({
                         key={cat}
                         type="button"
                         onClick={() => setSelectedCategory(cat)}
-                        className={`min-h-[38px] px-4 rounded-full text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                        className={`min-h-[38px] px-4 rounded-full text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                           cat === selectedCategory
-                            ? 'bg-[#111114] text-white'
-                            : 'text-[#4b4b54] hover:bg-neutral-100'
+                            ? 'bg-[var(--bk-accent)] text-[var(--bk-accent-text)]'
+                            : 'text-[var(--bk-muted)] hover:bg-[var(--bk-surface-alt)] hover:text-[var(--bk-ink)]'
                         }`}
                       >
                         {cat}
@@ -1203,27 +1331,27 @@ export default function BookingExperience({
                           aria-pressed={added}
                           className={`w-full text-left rounded-2xl border p-5 flex items-center justify-between gap-4 cursor-pointer transition-colors ${
                             added
-                              ? 'border-[#111114] bg-[#fafafa]'
-                              : 'border-neutral-200 hover:border-neutral-400 bg-white'
+                              ? 'border-[var(--bk-accent)] bg-[var(--bk-surface-alt)]'
+                              : 'border-[var(--bk-border)] hover:border-[var(--bk-accent)]/60 bg-[var(--bk-surface)]'
                           }`}
                         >
                           <div className="space-y-1 min-w-0">
-                            <div className="font-semibold text-base text-[#111114]">{svc.name}</div>
-                            <div className="text-xs text-[#6b6b76] tabular-nums">
+                            <div className="font-semibold text-base text-[var(--bk-ink)]">{svc.name}</div>
+                            <div className="text-xs text-[var(--bk-muted)] tabular-nums">
                               {formatDuration(svc.durationMinutes)}
                             </div>
                             {svc.description && (
-                              <p className="text-xs text-[#52525b] line-clamp-2">{svc.description}</p>
+                              <p className="text-xs text-[var(--bk-muted)] line-clamp-2">{svc.description}</p>
                             )}
-                            <div className="text-sm font-bold text-[#111114] tabular-nums pt-0.5">
+                            <div className="text-sm font-bold text-[var(--bk-ink)] tabular-nums pt-0.5">
                               {formatBookingPrice(svc.price, profile.currency)}
                             </div>
                           </div>
                           <span
                             className={`w-9 h-9 rounded-full border flex items-center justify-center shrink-0 ${
                               added
-                                ? 'border-[#111114] bg-[#111114] text-white'
-                                : 'border-neutral-300 text-[#111114]'
+                                ? 'border-[var(--bk-accent)] bg-[var(--bk-accent)] text-[var(--bk-accent-text)]'
+                                : 'border-[var(--bk-border)] text-[var(--bk-ink)]'
                             }`}
                           >
                             {added ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
@@ -1247,16 +1375,16 @@ export default function BookingExperience({
                     aria-pressed={selectedStaffId === 'any'}
                     className={`rounded-2xl border p-5 flex items-center gap-4 text-left cursor-pointer transition-colors ${
                       selectedStaffId === 'any'
-                        ? 'border-[#111114] bg-[#fafafa]'
-                        : 'border-neutral-200 hover:border-neutral-400'
+                        ? 'border-[var(--bk-accent)] bg-[var(--bk-surface-alt)]'
+                        : 'border-[var(--bk-border)] bg-[var(--bk-surface)] hover:border-[var(--bk-accent)]/60'
                     }`}
                   >
-                    <div className="w-14 h-14 rounded-full bg-neutral-100 flex items-center justify-center text-[#111114] shrink-0">
+                    <div className="w-14 h-14 rounded-full bg-[var(--bk-surface-alt)] flex items-center justify-center text-[var(--bk-ink)] shrink-0">
                       <UserIcon className="w-6 h-6" aria-hidden="true" />
                     </div>
                     <div>
-                      <div className="font-bold text-sm text-[#111114]">Any professional</div>
-                      <div className="text-xs text-[#6b6b76]">Maximum availability</div>
+                      <div className="font-bold text-sm text-[var(--bk-ink)]">Any professional</div>
+                      <div className="text-xs text-[var(--bk-muted)]">Maximum availability</div>
                     </div>
                   </button>
 
@@ -1273,11 +1401,11 @@ export default function BookingExperience({
                         aria-pressed={active}
                         className={`rounded-2xl border p-5 flex items-center gap-4 text-left cursor-pointer transition-colors ${
                           active
-                            ? 'border-[#111114] bg-[#fafafa]'
-                            : 'border-neutral-200 hover:border-neutral-400'
+                            ? 'border-[var(--bk-accent)] bg-[var(--bk-surface-alt)]'
+                            : 'border-[var(--bk-border)] bg-[var(--bk-surface)] hover:border-[var(--bk-accent)]/60'
                         }`}
                       >
-                        <div className="w-14 h-14 rounded-full overflow-hidden bg-neutral-100 shrink-0">
+                        <div className="w-14 h-14 rounded-full overflow-hidden bg-[var(--bk-surface-alt)] shrink-0">
                           {member.avatarUrl ? (
                             <SafeSpaImg
                               src={member.avatarUrl}
@@ -1285,18 +1413,18 @@ export default function BookingExperience({
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center text-[#6b6b76]">
+                            <div className="w-full h-full flex items-center justify-center text-[var(--bk-muted)]">
                               <UserIcon className="w-6 h-6" aria-hidden="true" />
                             </div>
                           )}
                         </div>
                         <div className="min-w-0">
-                          <div className="font-bold text-sm text-[#111114] truncate">{member.name}</div>
+                          <div className="font-bold text-sm text-[var(--bk-ink)] truncate">{member.name}</div>
                           {member.role && (
-                            <div className="text-xs text-[#6b6b76] truncate">{member.role}</div>
+                            <div className="text-xs text-[var(--bk-muted)] truncate">{member.role}</div>
                           )}
-                          <div className="inline-flex items-center gap-1 text-xs font-semibold text-[#111114] tabular-nums mt-0.5">
-                            <Star className="w-3 h-3 fill-[#111114]" aria-hidden="true" />
+                          <div className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--bk-ink)] tabular-nums mt-0.5">
+                            <Star className="w-3 h-3 fill-[var(--bk-accent)] text-[var(--bk-accent)]" aria-hidden="true" />
                             <span>{member.rating.toFixed(1)}</span>
                           </div>
                         </div>
@@ -1310,7 +1438,7 @@ export default function BookingExperience({
               {step === 'datetime' && (
                 <div className="space-y-6">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-['Bricolage_Grotesque',sans-serif] text-xl font-bold text-[#111114]">
+                    <h2 className="font-[var(--bk-display)] text-xl font-bold text-[var(--bk-ink)]">
                       {dateStrip[0]?.month} {new Date(`${dateStrip[0]?.iso}T12:00:00`).getFullYear()}
                     </h2>
                     <div className="flex items-center gap-1.5">
@@ -1319,7 +1447,7 @@ export default function BookingExperience({
                         disabled={weekOffset === 0}
                         onClick={() => setWeekOffset(w => Math.max(0, w - 1))}
                         aria-label="Previous week"
-                        className="w-9 h-9 rounded-full border border-neutral-200 hover:bg-neutral-50 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+                        className="w-9 h-9 rounded-full border border-[var(--bk-border)] bg-[var(--bk-surface)] hover:bg-[var(--bk-surface-alt)] disabled:opacity-35 flex items-center justify-center cursor-pointer text-[var(--bk-ink)]"
                       >
                         <ChevronLeft className="w-4 h-4" />
                       </button>
@@ -1327,7 +1455,7 @@ export default function BookingExperience({
                         type="button"
                         onClick={() => setWeekOffset(w => w + 1)}
                         aria-label="Next week"
-                        className="w-9 h-9 rounded-full border border-neutral-200 hover:bg-neutral-50 flex items-center justify-center cursor-pointer"
+                        className="w-9 h-9 rounded-full border border-[var(--bk-border)] bg-[var(--bk-surface)] hover:bg-[var(--bk-surface-alt)] flex items-center justify-center cursor-pointer text-[var(--bk-ink)]"
                       >
                         <ChevronRight className="w-4 h-4" />
                       </button>
@@ -1349,14 +1477,14 @@ export default function BookingExperience({
                           }}
                           className={`rounded-2xl py-3 px-1 flex flex-col items-center gap-1 border text-center transition-colors ${
                             d.closed
-                              ? 'border-neutral-100 bg-neutral-50 text-neutral-300 cursor-not-allowed'
+                              ? 'border-[var(--bk-border)] bg-[var(--bk-surface-alt)] text-[var(--bk-muted)] opacity-45 cursor-not-allowed'
                               : active
-                              ? 'border-[#111114] bg-[#111114] text-white cursor-pointer'
-                              : 'border-neutral-200 bg-white hover:border-[#111114] text-[#111114] cursor-pointer'
+                              ? 'border-[var(--bk-accent)] bg-[var(--bk-accent)] text-[var(--bk-accent-text)] cursor-pointer'
+                              : 'border-[var(--bk-border)] bg-[var(--bk-surface)] hover:border-[var(--bk-accent)] text-[var(--bk-ink)] cursor-pointer'
                           }`}
                         >
-                          <span className="text-[11px] font-medium opacity-75">{d.shortDay}</span>
-                          <span className="font-['Bricolage_Grotesque',sans-serif] text-base sm:text-lg font-bold tabular-nums">
+                          <span className="text-[11px] font-medium opacity-80">{d.shortDay}</span>
+                          <span className="font-[var(--bk-display)] text-base sm:text-lg font-bold tabular-nums">
                             {d.dayNum}
                           </span>
                         </button>
@@ -1366,7 +1494,7 @@ export default function BookingExperience({
 
                   {/* Time Slots Grouped by Time of Day */}
                   {selectedDayInfo?.closed ? (
-                    <div className="rounded-2xl border border-neutral-200 p-8 text-center text-sm text-[#6b6b76]">
+                    <div className="rounded-2xl border border-[var(--bk-border)] bg-[var(--bk-surface)] p-8 text-center text-sm text-[var(--bk-muted)]">
                       Closed on {selectedDayInfo.day}. Please choose another day above.
                     </div>
                   ) : (
@@ -1379,7 +1507,7 @@ export default function BookingExperience({
                         .filter(g => g.slots.length > 0)
                         .map(group => (
                           <div key={group.label} className="space-y-2.5">
-                            <h3 className="text-xs font-semibold text-[#6b6b76]">{group.label}</h3>
+                            <h3 className="text-xs font-semibold text-[var(--bk-muted)]">{group.label}</h3>
                             <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
                               {group.slots.map(slot => {
                                 const active = selectedSlot === slot;
@@ -1391,8 +1519,8 @@ export default function BookingExperience({
                                     aria-pressed={active}
                                     className={`min-h-[42px] px-2 rounded-xl border text-xs sm:text-sm font-semibold tabular-nums cursor-pointer transition-colors ${
                                       active
-                                        ? 'border-[#111114] bg-[#111114] text-white'
-                                        : 'border-neutral-200 bg-white hover:border-[#111114] text-[#111114]'
+                                        ? 'border-[var(--bk-accent)] bg-[var(--bk-accent)] text-[var(--bk-accent-text)]'
+                                        : 'border-[var(--bk-border)] bg-[var(--bk-surface)] hover:border-[var(--bk-accent)] text-[var(--bk-ink)]'
                                     }`}
                                   >
                                     {slot}
@@ -1412,20 +1540,20 @@ export default function BookingExperience({
                 <form
                   id="lynk-booking-confirm-form"
                   onSubmit={e => void handleConfirmBooking(e)}
-                  className="rounded-2xl border border-neutral-200 p-6 space-y-5"
+                  className="rounded-2xl border border-[var(--bk-border)] bg-[var(--bk-surface)] p-6 space-y-5"
                 >
                   <div className="space-y-1">
-                    <h2 className="font-['Bricolage_Grotesque',sans-serif] text-xl font-bold text-[#111114]">
+                    <h2 className="font-[var(--bk-display)] text-xl font-bold text-[var(--bk-ink)]">
                       Your details
                     </h2>
-                    <p className="text-xs text-[#6b6b76]">
+                    <p className="text-xs text-[var(--bk-muted)]">
                       We&apos;ll save your reservation and share your booking reference immediately.
                     </p>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <label htmlFor="bk-name" className="block text-xs font-semibold text-[#111114]">
+                      <label htmlFor="bk-name" className="block text-xs font-semibold text-[var(--bk-ink)]">
                         Full name
                       </label>
                       <input
@@ -1435,11 +1563,11 @@ export default function BookingExperience({
                         value={custName}
                         onChange={e => setCustName(e.target.value)}
                         placeholder="Adaeze Okonkwo"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 focus:border-[#111114] focus:outline-none text-sm text-[#111114]"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bk-bg)] border border-[var(--bk-border)] focus:border-[var(--bk-accent)] focus:outline-none text-sm text-[var(--bk-ink)] placeholder:text-[var(--bk-muted)]/60"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label htmlFor="bk-phone" className="block text-xs font-semibold text-[#111114]">
+                      <label htmlFor="bk-phone" className="block text-xs font-semibold text-[var(--bk-ink)]">
                         Phone number
                       </label>
                       <input
@@ -1448,13 +1576,13 @@ export default function BookingExperience({
                         value={custPhone}
                         onChange={e => setCustPhone(e.target.value)}
                         placeholder="+234 800 000 0000"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 focus:border-[#111114] focus:outline-none text-sm text-[#111114]"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bk-bg)] border border-[var(--bk-border)] focus:border-[var(--bk-accent)] focus:outline-none text-sm text-[var(--bk-ink)] placeholder:text-[var(--bk-muted)]/60"
                       />
                     </div>
                   </div>
 
                   <div className="space-y-1.5">
-                    <label htmlFor="bk-email" className="block text-xs font-semibold text-[#111114]">
+                    <label htmlFor="bk-email" className="block text-xs font-semibold text-[var(--bk-ink)]">
                       Email address
                     </label>
                     <input
@@ -1464,12 +1592,12 @@ export default function BookingExperience({
                       value={custEmail}
                       onChange={e => setCustEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 focus:border-[#111114] focus:outline-none text-sm text-[#111114]"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bk-bg)] border border-[var(--bk-border)] focus:border-[var(--bk-accent)] focus:outline-none text-sm text-[var(--bk-ink)] placeholder:text-[var(--bk-muted)]/60"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <label htmlFor="bk-notes" className="block text-xs font-semibold text-[#111114]">
+                    <label htmlFor="bk-notes" className="block text-xs font-semibold text-[var(--bk-ink)]">
                       Preferences or booking notes (optional)
                     </label>
                     <textarea
@@ -1478,19 +1606,19 @@ export default function BookingExperience({
                       value={custNotes}
                       onChange={e => setCustNotes(e.target.value)}
                       placeholder="Pressure preference, allergies, celebration note…"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 focus:border-[#111114] focus:outline-none text-sm text-[#111114]"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bk-bg)] border border-[var(--bk-border)] focus:border-[var(--bk-accent)] focus:outline-none text-sm text-[var(--bk-ink)] placeholder:text-[var(--bk-muted)]/60"
                     />
                   </div>
 
                   {profile.policy && (
-                    <div className="rounded-xl bg-[#f7f7f8] p-4 space-y-1 text-xs text-[#4b4b54]">
-                      <div className="font-semibold text-[#111114]">Cancellation &amp; arrival policy</div>
+                    <div className="rounded-xl bg-[var(--bk-surface-alt)] p-4 space-y-1 text-xs text-[var(--bk-muted)]">
+                      <div className="font-semibold text-[var(--bk-ink)]">Cancellation &amp; arrival policy</div>
                       <p className="leading-relaxed">{profile.policy}</p>
                     </div>
                   )}
 
                   {submitError && (
-                    <p role="alert" className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
+                    <p role="alert" className={`text-xs font-medium border rounded-xl px-3.5 py-2.5 ${errorBoxCls}`}>
                       {submitError}
                     </p>
                   )}
@@ -1506,47 +1634,47 @@ export default function BookingExperience({
       {/* ==================== BOOKING CONFIRMED ==================== */}
       {step === 'done' && (
         <div className="max-w-xl mx-auto px-4 sm:px-6 py-16 text-center space-y-6">
-          <div className="w-16 h-16 rounded-full bg-[#0f766e]/10 text-[#0f766e] flex items-center justify-center mx-auto">
+          <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto ${checkCircleCls}`}>
             <Check className="w-8 h-8 stroke-[2.5]" aria-hidden="true" />
           </div>
           <div className="space-y-2">
-            <h1 className="font-['Bricolage_Grotesque',sans-serif] text-3xl font-extrabold text-[#111114]">
+            <h1 className="font-[var(--bk-display)] text-3xl font-bold text-[var(--bk-ink)]">
               Appointment requested
             </h1>
-            <p className="text-sm text-[#52525b]">
-              Reference <strong className="text-[#111114] tabular-nums">{confirmedRef}</strong> ·{' '}
+            <p className="text-sm text-[var(--bk-muted)]">
+              Reference <strong className="text-[var(--bk-ink)] tabular-nums">{confirmedRef}</strong> ·{' '}
               {ownerUid
                 ? 'Sent straight to the venue team.'
                 : 'Demo preview reservation (not saved to a live venue).'}
             </p>
           </div>
 
-          <div className="rounded-2xl border border-neutral-200 bg-[#fafafa] p-6 text-left space-y-3 text-sm">
+          <div className="rounded-2xl border border-[var(--bk-border)] bg-[var(--bk-surface)] p-6 text-left space-y-3 text-sm">
             <div className="flex justify-between gap-4">
-              <span className="text-[#6b6b76]">Venue</span>
-              <span className="font-semibold text-[#111114] text-right">{profile.venueName}</span>
+              <span className="text-[var(--bk-muted)]">Venue</span>
+              <span className="font-semibold text-[var(--bk-ink)] text-right">{profile.venueName}</span>
             </div>
             <div className="flex justify-between gap-4">
-              <span className="text-[#6b6b76]">Services</span>
-              <span className="font-semibold text-[#111114] text-right">
+              <span className="text-[var(--bk-muted)]">Services</span>
+              <span className="font-semibold text-[var(--bk-ink)] text-right">
                 {selectedServices.map(s => s.name).join(', ')}
               </span>
             </div>
             <div className="flex justify-between gap-4">
-              <span className="text-[#6b6b76]">Professional</span>
-              <span className="font-semibold text-[#111114]">
+              <span className="text-[var(--bk-muted)]">Professional</span>
+              <span className="font-semibold text-[var(--bk-ink)]">
                 {selectedStaff ? selectedStaff.name : 'Any professional'}
               </span>
             </div>
             <div className="flex justify-between gap-4">
-              <span className="text-[#6b6b76]">Date &amp; time</span>
-              <span className="font-semibold text-[#111114] text-right">
+              <span className="text-[var(--bk-muted)]">Date &amp; time</span>
+              <span className="font-semibold text-[var(--bk-ink)] text-right">
                 {formattedSelectedDate} · {selectedSlot}
               </span>
             </div>
-            <div className="flex justify-between gap-4 pt-3 border-t border-neutral-200">
-              <span className="font-bold text-[#111114]">Total ({formatDuration(totalDuration)})</span>
-              <span className="font-extrabold text-[#111114] tabular-nums">
+            <div className="flex justify-between gap-4 pt-3 border-t border-[var(--bk-border)]">
+              <span className="font-bold text-[var(--bk-ink)]">Total ({formatDuration(totalDuration)})</span>
+              <span className="font-extrabold text-[var(--bk-ink)] tabular-nums">
                 {formatBookingPrice(totalPrice, profile.currency)}
               </span>
             </div>
@@ -1566,7 +1694,7 @@ export default function BookingExperience({
                   durationMinutes: totalDuration
                 })
               }
-              className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-6 rounded-full border border-neutral-300 hover:border-[#111114] text-sm font-semibold text-[#111114] cursor-pointer"
+              className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-6 rounded-full border border-[var(--bk-border)] bg-[var(--bk-surface)] hover:border-[var(--bk-accent)] text-sm font-semibold text-[var(--bk-ink)] cursor-pointer"
             >
               <Calendar className="w-4 h-4" aria-hidden="true" />
               <span>Add to calendar</span>
@@ -1574,7 +1702,7 @@ export default function BookingExperience({
             <button
               type="button"
               onClick={resetBooking}
-              className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-6 rounded-full bg-[#111114] hover:bg-[#2a2a30] text-sm font-semibold text-white cursor-pointer"
+              className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-6 rounded-full bg-[var(--bk-accent)] hover:opacity-90 text-sm font-semibold text-[var(--bk-accent-text)] cursor-pointer"
             >
               <span>Back to venue</span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -1585,20 +1713,23 @@ export default function BookingExperience({
 
       {/* ==================== MOBILE STICKY BOTTOM ACTION BAR ==================== */}
       {step !== 'done' && (
-        <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-neutral-200 px-4 py-3 flex items-center justify-between gap-3">
+        <div
+          style={{ backgroundColor: 'var(--bk-header)' }}
+          className="lg:hidden fixed bottom-0 inset-x-0 z-40 backdrop-blur-md border-t border-[var(--bk-border)] px-4 py-3 flex items-center justify-between gap-3"
+        >
           <div className="min-w-0">
             {selectedServices.length > 0 ? (
               <>
-                <div className="text-sm font-extrabold text-[#111114] tabular-nums">
+                <div className="text-sm font-extrabold text-[var(--bk-ink)] tabular-nums">
                   {formatBookingPrice(totalPrice, profile.currency)}
                 </div>
-                <div className="text-xs text-[#6b6b76] truncate tabular-nums">
+                <div className="text-xs text-[var(--bk-muted)] truncate tabular-nums">
                   {selectedServices.length} service{selectedServices.length > 1 ? 's' : ''} ·{' '}
                   {formatDuration(totalDuration)}
                 </div>
               </>
             ) : (
-              <div className="text-xs text-[#6b6b76]">
+              <div className="text-xs text-[var(--bk-muted)]">
                 {services.length} services available
               </div>
             )}
@@ -1608,7 +1739,7 @@ export default function BookingExperience({
               type="submit"
               form="lynk-booking-confirm-form"
               disabled={submitting}
-              className="min-h-[42px] px-5 rounded-full bg-[#111114] text-sm font-semibold text-white shrink-0"
+              className="min-h-[42px] px-5 rounded-full bg-[var(--bk-accent)] text-sm font-semibold text-[var(--bk-accent-text)] shrink-0"
             >
               {submitting ? 'Confirming…' : 'Confirm'}
             </button>
@@ -1625,7 +1756,7 @@ export default function BookingExperience({
                 else if (step === 'staff') openBookingStep('datetime');
                 else if (step === 'datetime') openBookingStep('confirm');
               }}
-              className="min-h-[42px] px-5 rounded-full bg-[#111114] disabled:opacity-40 text-sm font-semibold text-white shrink-0"
+              className="min-h-[42px] px-5 rounded-full bg-[var(--bk-accent)] disabled:opacity-40 text-sm font-semibold text-[var(--bk-accent-text)] shrink-0"
             >
               {step === 'venue' && selectedServices.length === 0 ? 'Book now' : 'Continue'}
             </button>
@@ -1661,12 +1792,14 @@ export default function BookingExperience({
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
-          <img
-            src={gallery[lightboxIdx]}
-            alt={`${profile.venueName} photo ${lightboxIdx + 1}`}
-            referrerPolicy="no-referrer"
-            className="max-h-[82vh] max-w-[90vw] object-contain rounded-xl"
-          />
+          {gallery[lightboxIdx]?.trim() ? (
+            <img
+              src={gallery[lightboxIdx].trim()}
+              alt={`${profile.venueName} photo ${lightboxIdx + 1}`}
+              referrerPolicy="no-referrer"
+              className="max-h-[82vh] max-w-[90vw] object-contain rounded-xl"
+            />
+          ) : null}
           <button
             type="button"
             onClick={() =>

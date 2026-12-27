@@ -44,15 +44,17 @@ import {
   AppointmentRecord,
   AppointmentStatus,
   BOOKING_CURRENCIES,
+  BOOKING_THEMES,
   BookingCurrency,
   BookingProfile,
   BookingService,
   BookingStaffMember,
+  BookingThemeId,
   DEFAULT_BOOKING_PROFILE,
   DEFAULT_OPENING_HOURS,
+  HEALTH_SPECIALTY_PACKS,
+  HealthSpecialtyId,
   OpeningHourDay,
-  STARTER_SPA_SERVICES,
-  STARTER_SPA_STAFF,
   formatBookingPrice,
   formatDuration
 } from './bookingTypes';
@@ -117,7 +119,7 @@ export default function BackOfficeBookingsSection({
   const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
 
   const [savingProfile, setSavingProfile] = useState(false);
-  const [loadingStarter, setLoadingStarter] = useState(false);
+  const [loadingStarter, setLoadingStarter] = useState<HealthSpecialtyId | null>(null);
   const [galleryDraft, setGalleryDraft] = useState(DEFAULT_BOOKING_PROFILE.galleryUrls.join('\n'));
 
   // Appointments inbox filter & selection
@@ -187,6 +189,9 @@ export default function BackOfficeBookingsSection({
         const nextHours = Array.isArray(d.hours) && d.hours.length === 7
           ? (d.hours as OpeningHourDay[])
           : DEFAULT_OPENING_HOURS;
+        const validThemeId = BOOKING_THEMES.some(t => t.id === d.themeId)
+          ? (d.themeId as BookingThemeId)
+          : 'linen';
         setProfile({
           venueName: typeof d.venueName === 'string' && d.venueName ? d.venueName : DEFAULT_BOOKING_PROFILE.venueName,
           tagline: typeof d.tagline === 'string' ? d.tagline : DEFAULT_BOOKING_PROFILE.tagline,
@@ -200,6 +205,7 @@ export default function BackOfficeBookingsSection({
           reviewCount: typeof d.reviewCount === 'number' ? d.reviewCount : DEFAULT_BOOKING_PROFILE.reviewCount,
           policy: typeof d.policy === 'string' ? d.policy : DEFAULT_BOOKING_PROFILE.policy,
           depositNote: typeof d.depositNote === 'string' ? d.depositNote : DEFAULT_BOOKING_PROFILE.depositNote,
+          themeId: validThemeId,
           galleryUrls: nextGallery,
           hours: nextHours
         });
@@ -292,30 +298,33 @@ export default function BackOfficeBookingsSection({
     setNotice({ type: 'err', text });
   };
 
-  const handleLoadStarterSpaPack = async () => {
-    setLoadingStarter(true);
+  const handleLoadStarterPack = async (specialtyId: HealthSpecialtyId) => {
+    const pack = HEALTH_SPECIALTY_PACKS.find(p => p.id === specialtyId);
+    if (!pack) return;
+    setLoadingStarter(specialtyId);
     setNotice(null);
     try {
       const batch = writeBatch(db);
       const profileRef = doc(db, 'userPages', ownerUid, 'settings', 'booking');
       batch.set(profileRef, {
-        venueName: profile.venueName.trim().slice(0, 100) || DEFAULT_BOOKING_PROFILE.venueName,
-        tagline: DEFAULT_BOOKING_PROFILE.tagline.slice(0, 220),
-        address: DEFAULT_BOOKING_PROFILE.address.slice(0, 220),
-        city: DEFAULT_BOOKING_PROFILE.city.slice(0, 80),
-        phone: DEFAULT_BOOKING_PROFILE.phone.slice(0, 40),
-        currency: DEFAULT_BOOKING_PROFILE.currency,
-        rating: DEFAULT_BOOKING_PROFILE.rating,
-        reviewCount: DEFAULT_BOOKING_PROFILE.reviewCount,
-        policy: DEFAULT_BOOKING_PROFILE.policy.slice(0, 400),
-        depositNote: DEFAULT_BOOKING_PROFILE.depositNote.slice(0, 240),
-        galleryUrls: DEFAULT_BOOKING_PROFILE.galleryUrls.slice(0, 6),
-        hours: DEFAULT_OPENING_HOURS,
+        venueName: pack.profile.venueName.slice(0, 100),
+        tagline: pack.profile.tagline.slice(0, 220),
+        address: pack.profile.address.slice(0, 220),
+        city: pack.profile.city.slice(0, 80),
+        phone: pack.profile.phone.slice(0, 40),
+        currency: pack.profile.currency,
+        rating: pack.profile.rating,
+        reviewCount: pack.profile.reviewCount,
+        policy: pack.profile.policy.slice(0, 400),
+        depositNote: pack.profile.depositNote.slice(0, 240),
+        themeId: pack.themeId,
+        galleryUrls: pack.profile.galleryUrls.slice(0, 6),
+        hours: pack.profile.hours.slice(0, 7),
         updatedAt: serverTimestamp(),
         updatedBy: actorUid
       });
 
-      for (const svc of STARTER_SPA_SERVICES) {
+      for (const svc of pack.services) {
         batch.set(doc(db, 'userPages', ownerUid, 'bookingServices', svc.id), {
           ...svc,
           updatedAt: serverTimestamp(),
@@ -323,7 +332,7 @@ export default function BackOfficeBookingsSection({
         });
       }
 
-      for (const member of STARTER_SPA_STAFF) {
+      for (const member of pack.staff) {
         batch.set(doc(db, 'userPages', ownerUid, 'bookingStaff', member.id), {
           ...member,
           updatedAt: serverTimestamp(),
@@ -336,11 +345,13 @@ export default function BackOfficeBookingsSection({
       if (!bookingEnabled) {
         onToggleBookingEnabled(true);
       }
-      showOk('Loaded starter spa menu (11 services, 3 team members, and hours). Customize anything below.');
+      showOk(
+        `Loaded ${pack.label} starter pack (${pack.services.length} services, ${pack.staff.length} team members, matching organic theme). Customize anything below.`
+      );
     } catch (err) {
-      showErr(err instanceof Error ? err.message : 'Could not load starter spa pack.');
+      showErr(err instanceof Error ? err.message : 'Could not load starter pack.');
     } finally {
-      setLoadingStarter(false);
+      setLoadingStarter(null);
     }
   };
 
@@ -381,13 +392,14 @@ export default function BackOfficeBookingsSection({
         reviewCount: Math.min(100000, Math.max(0, Math.round(Number(profile.reviewCount) || 0))),
         policy: profile.policy.trim().slice(0, 400),
         depositNote: profile.depositNote.trim().slice(0, 240),
+        themeId: BOOKING_THEMES.some(t => t.id === profile.themeId) ? profile.themeId : 'linen',
         galleryUrls: parsedGallery,
         hours: profile.hours.slice(0, 7),
         updatedAt: serverTimestamp(),
         updatedBy: actorUid
       });
       setProfile(prev => ({ ...prev, galleryUrls: parsedGallery }));
-      showOk('Venue profile and opening hours saved.');
+      showOk('Venue profile, organic theme, and opening hours saved.');
     } catch (err) {
       showErr(err instanceof Error ? err.message : 'Could not save venue profile.');
     } finally {
@@ -700,25 +712,49 @@ export default function BackOfficeBookingsSection({
         </div>
 
         {services.length === 0 && !loading && (
-          <div className="rounded-xl bg-white/[0.03] border border-white/[0.09] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="rounded-xl bg-white/[0.03] border border-white/[0.09] p-4 space-y-3">
             <div className="space-y-0.5">
               <div className="text-xs font-semibold text-white flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-[#ffcc00]" aria-hidden="true" />
-                <span>Start fast with a luxury spa template</span>
+                <span>Start fast with a Health &amp; Beauty starter pack</span>
               </div>
               <p className="text-xs text-[#9a9aa6]">
-                Load 11 curated spa services, 3 sample therapists, opening hours, and gallery photos in one click. You can edit or delete any item afterward.
+                Load curated services, sample specialists, opening hours, and a matching organic theme in one click. Edit or remove anything afterward.
               </p>
             </div>
-            <button
-              type="button"
-              disabled={loadingStarter}
-              onClick={() => void handleLoadStarterSpaPack()}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white text-[#0a0a0f] hover:bg-white/90 text-xs font-bold shrink-0 cursor-pointer disabled:opacity-50"
-            >
-              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{loadingStarter ? 'Loading…' : 'Load Spa Starter Pack'}</span>
-            </button>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+              {HEALTH_SPECIALTY_PACKS.map(pack => {
+                const packTheme = BOOKING_THEMES.find(t => t.id === pack.themeId);
+                const busy = loadingStarter === pack.id;
+                return (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    disabled={loadingStarter !== null}
+                    onClick={() => void handleLoadStarterPack(pack.id)}
+                    className="rounded-xl bg-[#07070b] hover:bg-white/[0.08] border border-white/[0.1] hover:border-white/30 p-2.5 text-left transition-colors cursor-pointer disabled:opacity-50 space-y-1.5"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <span
+                        className="w-3.5 h-3.5 rounded-full shrink-0 border border-white/20"
+                        style={{
+                          background: packTheme
+                            ? `linear-gradient(135deg, ${packTheme.bg} 48%, ${packTheme.accent} 48%)`
+                            : '#4a5a44'
+                        }}
+                        aria-hidden="true"
+                      />
+                      <span className="text-xs font-semibold text-white truncate">
+                        {busy ? 'Loading…' : pack.shortLabel}
+                      </span>
+                    </span>
+                    <span className="block text-[10px] text-[#8a8a96] tabular-nums">
+                      {pack.services.length} services
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
@@ -1268,9 +1304,9 @@ export default function BackOfficeBookingsSection({
                     className="rounded-xl bg-[#07070b] border border-white/[0.08] p-3.5 flex items-center gap-3"
                   >
                     <div className="w-12 h-12 rounded-full overflow-hidden bg-[#181822] border border-white/[0.1] shrink-0 flex items-center justify-center">
-                      {member.avatarUrl ? (
+                      {member.avatarUrl?.trim() ? (
                         <img
-                          src={member.avatarUrl}
+                          src={member.avatarUrl.trim()}
                           alt={member.name}
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
@@ -1425,6 +1461,56 @@ export default function BackOfficeBookingsSection({
                 placeholder="https://example.com/studio-1.jpg"
                 className={`${inputCls} font-mono text-xs`}
               />
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-white/[0.07] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-semibold text-white uppercase tracking-wider">
+                  Organic booking theme
+                </h4>
+                <p className="text-[11px] text-[#8a8a96] mt-0.5">
+                  Sets the surface palette, accent tone, and editorial typography of your live Book tab.
+                </p>
+              </div>
+              <span className="text-[11px] text-[#b4b4c0] font-medium">
+                {BOOKING_THEMES.find(t => t.id === (profile.themeId || 'linen'))?.name}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {BOOKING_THEMES.map(theme => {
+                const active = (profile.themeId || 'linen') === theme.id;
+                return (
+                  <button
+                    key={theme.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setProfile(p => ({ ...p, themeId: theme.id }))}
+                    className={`rounded-xl p-3 border text-left transition-colors cursor-pointer flex items-center gap-3 ${
+                      active
+                        ? 'border-white bg-white/[0.08]'
+                        : 'border-white/[0.08] bg-[#07070b] hover:border-white/25'
+                    }`}
+                  >
+                    <span
+                      className="w-8 h-8 rounded-full shrink-0 border border-white/20"
+                      style={{
+                        background: `linear-gradient(135deg, ${theme.bg} 48%, ${theme.accent} 48%)`
+                      }}
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs font-semibold text-white truncate">
+                        {theme.name}
+                      </span>
+                      <span className="block text-[10px] text-[#8a8a96] truncate">
+                        {theme.vibe}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

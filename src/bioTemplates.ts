@@ -6,6 +6,7 @@
 import type { BioLinkItem } from './siteConfig';
 
 export type HubCategory =
+  | 'HealthHub'
   | 'CreatorHub'
   | 'BusinessHub'
   | 'PortfolioHub'
@@ -19,6 +20,12 @@ export const HUB_CATEGORIES: {
   audience: string;
   summary: string;
 }[] = [
+  {
+    id: 'HealthHub',
+    label: 'Health & Beauty',
+    audience: 'Spas, clinics, opticians, dentists, herbalists & body beauty',
+    summary: 'Calm organic palettes, arched portrait framing, and trust-first booking menus.'
+  },
   {
     id: 'CreatorHub',
     label: 'CreatorHub',
@@ -66,10 +73,206 @@ export type BioTemplateId =
   | 'editorial-light'
   | 'service-hub'
   | 'emerald-wellness'
+  | 'botanical-spa'
+  | 'clinical-care'
+  | 'optometry-studio'
+  | 'herbal-apothecary'
+  | 'dental-studio'
+  | 'body-beauty'
   | 'store-hub'
   | 'merchant-store'
   | 'artist-hub'
   | 'synth-media';
+
+export type OrganicPaletteId =
+  | 'default'
+  | 'linen'
+  | 'mineral'
+  | 'tortoise'
+  | 'moss'
+  | 'ceramic'
+  | 'clay';
+
+export type OrganicFontStyle = 'editorial' | 'modern' | 'humanist';
+export type OrganicCornerStyle = 'soft' | 'rounded' | 'architectural';
+
+export interface BioOrganicTheme {
+  paletteId: OrganicPaletteId;
+  fontStyle: OrganicFontStyle;
+  cornerStyle: OrganicCornerStyle;
+  texture: boolean;
+}
+
+export interface OrganicPalettePreset {
+  id: Exclude<OrganicPaletteId, 'default'>;
+  name: string;
+  vibe: string;
+  isLight: boolean;
+  bg: string;
+  surface: string;
+  accent: string;
+  accentText: string;
+  text: string;
+  muted: string;
+  border: string;
+}
+
+export const ORGANIC_THEME_PRESETS: OrganicPalettePreset[] = [
+  {
+    id: 'linen',
+    name: 'Warm Linen',
+    vibe: 'Spas & holistic retreats',
+    isLight: true,
+    bg: '#f7f3ed',
+    surface: '#fffdfa',
+    accent: '#4a5a44',
+    accentText: '#ffffff',
+    text: '#262d24',
+    muted: '#5d6658',
+    border: 'rgba(74,90,68,0.18)'
+  },
+  {
+    id: 'mineral',
+    name: 'Mineral Mist',
+    vibe: 'Medical clinics & specialists',
+    isLight: true,
+    bg: '#f3f8f9',
+    surface: '#ffffff',
+    accent: '#0f6a73',
+    accentText: '#ffffff',
+    text: '#10242e',
+    muted: '#4d6570',
+    border: 'rgba(15,106,115,0.18)'
+  },
+  {
+    id: 'tortoise',
+    name: 'Optical Alabaster',
+    vibe: 'Opticians & eyewear studios',
+    isLight: true,
+    bg: '#f5f2ec',
+    surface: '#fcfbf8',
+    accent: '#435455',
+    accentText: '#ffffff',
+    text: '#261f1a',
+    muted: '#655a50',
+    border: 'rgba(67,84,85,0.2)'
+  },
+  {
+    id: 'moss',
+    name: 'Forest Apothecary',
+    vibe: 'Herbal health & naturopathy',
+    isLight: false,
+    bg: '#121a15',
+    surface: '#1b261f',
+    accent: '#c9b57e',
+    accentText: '#121a15',
+    text: '#f3eee4',
+    muted: '#aab4a5',
+    border: 'rgba(201,181,126,0.24)'
+  },
+  {
+    id: 'ceramic',
+    name: 'Coastal Ceramic',
+    vibe: 'Dental clinics & oral care',
+    isLight: true,
+    bg: '#f8faf9',
+    surface: '#ffffff',
+    accent: '#1d6967',
+    accentText: '#ffffff',
+    text: '#182325',
+    muted: '#526366',
+    border: 'rgba(29,105,103,0.16)'
+  },
+  {
+    id: 'clay',
+    name: 'Rose Clay',
+    vibe: 'Body beauty & skin aesthetics',
+    isLight: true,
+    bg: '#f6eeea',
+    surface: '#fffbf9',
+    accent: '#7e464d',
+    accentText: '#ffffff',
+    text: '#2c1e20',
+    muted: '#6b5356',
+    border: 'rgba(126,70,77,0.18)'
+  }
+];
+
+export const ORGANIC_FONT_OPTIONS: {
+  id: OrganicFontStyle;
+  label: string;
+  sample: string;
+  family: string;
+}[] = [
+  {
+    id: 'editorial',
+    label: 'Editorial Serif',
+    sample: 'Cormorant & Fraunces',
+    family: "'Fraunces', 'Cormorant Garamond', Georgia, serif"
+  },
+  {
+    id: 'modern',
+    label: 'Modern Organic',
+    sample: 'Bricolage Grotesque',
+    family: "'Bricolage Grotesque', 'Instrument Sans', system-ui, sans-serif"
+  },
+  {
+    id: 'humanist',
+    label: 'Calm Humanist',
+    sample: 'Instrument Sans',
+    family: "'Instrument Sans', system-ui, sans-serif"
+  }
+];
+
+export const ORGANIC_CORNER_OPTIONS: {
+  id: OrganicCornerStyle;
+  label: string;
+  cardRadius: string;
+  itemRadius: string;
+}[] = [
+  { id: 'soft', label: 'Organic Soft', cardRadius: '36px', itemRadius: '999px' },
+  { id: 'rounded', label: 'Gentle Rounded', cardRadius: '26px', itemRadius: '16px' },
+  { id: 'architectural', label: 'Crisp Editorial', cardRadius: '14px', itemRadius: '8px' }
+];
+
+export const DEFAULT_ORGANIC_THEME: BioOrganicTheme = {
+  paletteId: 'default',
+  fontStyle: 'editorial',
+  cornerStyle: 'soft',
+  texture: true
+};
+
+export function normalizeBioOrganicTheme(
+  raw: Partial<BioOrganicTheme> | undefined
+): BioOrganicTheme {
+  const validPalettes: OrganicPaletteId[] = [
+    'default',
+    'linen',
+    'mineral',
+    'tortoise',
+    'moss',
+    'ceramic',
+    'clay'
+  ];
+  const validFonts: OrganicFontStyle[] = ['editorial', 'modern', 'humanist'];
+  const validCorners: OrganicCornerStyle[] = ['soft', 'rounded', 'architectural'];
+  return {
+    paletteId:
+      raw?.paletteId && validPalettes.includes(raw.paletteId) ? raw.paletteId : 'default',
+    fontStyle: raw?.fontStyle && validFonts.includes(raw.fontStyle) ? raw.fontStyle : 'editorial',
+    cornerStyle:
+      raw?.cornerStyle && validCorners.includes(raw.cornerStyle) ? raw.cornerStyle : 'soft',
+    texture: raw?.texture !== false
+  };
+}
+
+export function getOrganicPalette(
+  paletteId: OrganicPaletteId | undefined,
+  fallbackId?: Exclude<OrganicPaletteId, 'default'>
+): OrganicPalettePreset {
+  const target = paletteId && paletteId !== 'default' ? paletteId : fallbackId || 'linen';
+  return ORGANIC_THEME_PRESETS.find(p => p.id === target) ?? ORGANIC_THEME_PRESETS[0];
+}
 
 export interface BioTemplatePreset {
   roles: string;
@@ -726,6 +929,353 @@ export const BIO_TEMPLATES: BioTemplateSpec[] = [
         taglineLead: 'Calm trust built into',
         taglineAccent: 'every booking.',
         ctaLabel: 'Use Sage & Wellness'
+      }
+    }
+  },
+
+  // ===================== HEALTHHUB (ORGANIC EXPERT TEMPLATES) =====================
+  {
+    id: 'botanical-spa',
+    name: 'Linen & Cedar Spa',
+    hub: 'HealthHub',
+    category: 'Spas, massage & body therapy',
+    summary: 'Warm travertine linen canvas, sunlit arched portrait frame, delicate botanical linework, and serif treatment menu.',
+    isLight: true,
+    featuredRef: true,
+    preview: {
+      bg: '#f7f3ed',
+      surface: '#fffdfa',
+      accent: '#4a5a44',
+      accentSoft: '#8b9980',
+      text: '#262d24',
+      muted: '#5d6658',
+      border: 'rgba(74,90,68,0.18)'
+    },
+    preset: {
+      roles: 'Day Spa · Massage · Hydrotherapy',
+      tagline: 'Restorative rituals, warm botanical oils, and unhurried quiet time tailored to you.',
+      whatsappLabel: 'Reserve a Treatment',
+      links: [
+        {
+          id: 'bs-menu',
+          title: 'Treatment Menu & Prices',
+          subtitle: 'Massages, facials, scrubs & half-day escapes',
+          targetType: 'tab',
+          targetValue: 'website'
+        },
+        {
+          id: 'bs-pkg',
+          title: 'The Wellness Experience',
+          subtitle: '3-hour full-body reset · massage & hydro bath',
+          targetType: 'modal',
+          targetValue: 'Book The Wellness Experience'
+        },
+        {
+          id: 'bs-gift',
+          title: 'Spa Gift Vouchers',
+          subtitle: 'Send calm to someone you love',
+          targetType: 'section',
+          targetValue: 'offers'
+        }
+      ],
+      featured: {
+        visible: true,
+        label: 'Signature Ritual',
+        title: 'Warm Basalt Hot Stone & Tea Suite',
+        targetSection: 'offers'
+      },
+      showcase: {
+        visible: true,
+        taglineLead: 'Serene sanctuary,',
+        taglineAccent: 'effortless booking.',
+        ctaLabel: 'Use Linen & Cedar Spa'
+      }
+    }
+  },
+  {
+    id: 'clinical-care',
+    name: 'Calm Clinic',
+    hub: 'HealthHub',
+    category: 'Medical specialists & outpatient clinics',
+    summary: 'Airy mineral-white surface with eucalyptus-teal accents, soft-square doctor portrait, and structured consultation links.',
+    isLight: true,
+    featuredRef: true,
+    preview: {
+      bg: '#f3f8f9',
+      surface: '#ffffff',
+      accent: '#0f6a73',
+      accentSoft: '#5ea1a7',
+      text: '#10242e',
+      muted: '#4d6570',
+      border: 'rgba(15,106,115,0.18)'
+    },
+    preset: {
+      roles: 'Medical Specialist · Diagnostics · Consultations',
+      tagline: 'Evidence-based care in a calm, unhurried setting. Same-week consultations available.',
+      whatsappLabel: 'Book a Consultation',
+      links: [
+        {
+          id: 'cc-new',
+          title: 'New Patient Consultation',
+          subtitle: '45 min · Comprehensive health assessment',
+          targetType: 'modal',
+          targetValue: 'New Patient Consultation'
+        },
+        {
+          id: 'cc-checkup',
+          title: 'Annual Health Screening',
+          subtitle: 'Preventive labs, vitals & physician review',
+          targetType: 'section',
+          targetValue: 'offers'
+        },
+        {
+          id: 'cc-prep',
+          title: 'Patient Guide & Hours',
+          subtitle: 'Insurance info, location & visit prep',
+          targetType: 'tab',
+          targetValue: 'website'
+        }
+      ],
+      featured: {
+        visible: true,
+        label: 'Direct Care',
+        title: 'Book In-Clinic or Telehealth Visit',
+        targetSection: 'offers'
+      },
+      showcase: {
+        visible: true,
+        taglineLead: 'Clinical clarity with',
+        taglineAccent: 'human warmth.',
+        ctaLabel: 'Use Calm Clinic'
+      }
+    }
+  },
+  {
+    id: 'optometry-studio',
+    name: 'ClearSight Optical',
+    hub: 'HealthHub',
+    category: 'Opticians, optometrists & eyewear studios',
+    summary: 'Warm alabaster stone palette, tortoiseshell espresso ink, concentric lens-ring portrait frame, and precision eye-care menu.',
+    isLight: true,
+    preview: {
+      bg: '#f5f2ec',
+      surface: '#fcfbf8',
+      accent: '#435455',
+      accentSoft: '#9c7f5a',
+      text: '#261f1a',
+      muted: '#655a50',
+      border: 'rgba(67,84,85,0.2)'
+    },
+    preset: {
+      roles: 'Optometrist · Eye Exams · Bespoke Frames',
+      tagline: 'Thorough digital eye examinations paired with thoughtfully crafted independent eyewear.',
+      whatsappLabel: 'Schedule an Eye Exam',
+      links: [
+        {
+          id: 'op-exam',
+          title: 'Comprehensive Eye Test',
+          subtitle: '40 min · Prescription & retinal screening',
+          targetType: 'modal',
+          targetValue: 'Comprehensive Eye Exam'
+        },
+        {
+          id: 'op-contact',
+          title: 'Contact Lens Fitting',
+          subtitle: 'Comfort mapping & trial pair guidance',
+          targetType: 'section',
+          targetValue: 'offers'
+        },
+        {
+          id: 'op-frames',
+          title: 'Browse Frame Collection',
+          subtitle: 'Titanium, acetate & prescription sunwear',
+          targetType: 'tab',
+          targetValue: 'website'
+        }
+      ],
+      featured: {
+        visible: true,
+        label: 'Eyewear Styling',
+        title: 'Private 1-on-1 Frame Fitting Session',
+        targetSection: 'offers'
+      },
+      showcase: {
+        visible: true,
+        taglineLead: 'Clear vision,',
+        taglineAccent: 'refined craft.',
+        ctaLabel: 'Use ClearSight Optical'
+      }
+    }
+  },
+  {
+    id: 'herbal-apothecary',
+    name: 'Wild Root Apothecary',
+    hub: 'HealthHub',
+    category: 'Herbal health, naturopathy & botanicals',
+    summary: 'Earthy deep forest-moss dark canvas with warm chamomile-sage accents, arched herbarium frame, and Roman-numeral remedy menu.',
+    isLight: false,
+    featuredRef: true,
+    preview: {
+      bg: '#121a15',
+      surface: '#1b261f',
+      accent: '#c9b57e',
+      accentSoft: '#6f8f72',
+      text: '#f3eee4',
+      muted: '#aab4a5',
+      border: 'rgba(201,181,126,0.24)'
+    },
+    preset: {
+      roles: 'Herbalist · Holistic Nutrition · Botanicals',
+      tagline: 'Small-batch herbal formulations and whole-body consultations grounded in tradition.',
+      whatsappLabel: 'Book Herbal Consult',
+      links: [
+        {
+          id: 'ha-consult',
+          title: 'Naturopathic Consultation',
+          subtitle: '60 min · Root-cause intake & custom protocol',
+          targetType: 'modal',
+          targetValue: 'Herbal Consultation'
+        },
+        {
+          id: 'ha-tinctures',
+          title: 'Shop Apothecary Remedies',
+          subtitle: 'Tinctures, loose teas, salves & tonics',
+          targetType: 'tab',
+          targetValue: 'website'
+        },
+        {
+          id: 'ha-steam',
+          title: 'Botanical Steam & Poultice',
+          subtitle: 'Seasonal restorative herbal sessions',
+          targetType: 'section',
+          targetValue: 'offers'
+        }
+      ],
+      featured: {
+        visible: true,
+        label: 'Seasonal Formula',
+        title: 'Custom Sleep & Nervous System Blend',
+        targetSection: 'offers'
+      },
+      showcase: {
+        visible: true,
+        taglineLead: 'Rooted in nature,',
+        taglineAccent: 'guided with care.',
+        ctaLabel: 'Use Wild Root Apothecary'
+      }
+    }
+  },
+  {
+    id: 'dental-studio',
+    name: 'Atelier Dental',
+    hub: 'HealthHub',
+    category: 'Dentists, orthodontists & dental clinics',
+    summary: 'Ceramic ivory calm canvas with coastal eucalyptus accents, reassuring gentle-care hierarchy, and fast hygiene/emergency booking.',
+    isLight: true,
+    preview: {
+      bg: '#f8faf9',
+      surface: '#ffffff',
+      accent: '#1d6967',
+      accentSoft: '#7aa9a5',
+      text: '#182325',
+      muted: '#526366',
+      border: 'rgba(29,105,103,0.16)'
+    },
+    preset: {
+      roles: 'Dental Clinic · Preventive & Cosmetic Care',
+      tagline: 'Gentle, modern dentistry designed to feel peaceful from check-in to smile reveal.',
+      whatsappLabel: 'Book Dental Visit',
+      links: [
+        {
+          id: 'dn-clean',
+          title: 'Checkup & Gentle Cleaning',
+          subtitle: '45 min · Exam, polish & digital scan',
+          targetType: 'modal',
+          targetValue: 'Checkup & Cleaning'
+        },
+        {
+          id: 'dn-white',
+          title: 'Whitening & Smile Design',
+          subtitle: 'In-clinic brightening, bonding & veneers',
+          targetType: 'section',
+          targetValue: 'offers'
+        },
+        {
+          id: 'dn-urgent',
+          title: 'Same-Day Urgent Relief',
+          subtitle: 'Priority slot for pain or chipped tooth',
+          targetType: 'tab',
+          targetValue: 'website'
+        }
+      ],
+      featured: {
+        visible: true,
+        label: 'First Visit Special',
+        title: 'Comprehensive Exam, X-Ray & Hygiene',
+        targetSection: 'offers'
+      },
+      showcase: {
+        visible: true,
+        taglineLead: 'Gentle dentistry,',
+        taglineAccent: 'confident smiles.',
+        ctaLabel: 'Use Atelier Dental'
+      }
+    }
+  },
+  {
+    id: 'body-beauty',
+    name: 'Velvet Clay Studio',
+    hub: 'HealthHub',
+    category: 'Body beauty, skincare & aesthetics',
+    summary: 'Warm rose-limestone organic neutral with plum-umber ink, sculptural oval portrait frame, and refined beauty ritual menu.',
+    isLight: true,
+    preview: {
+      bg: '#f6eeea',
+      surface: '#fffbf9',
+      accent: '#7e464d',
+      accentSoft: '#b88b90',
+      text: '#2c1e20',
+      muted: '#6b5356',
+      border: 'rgba(126,70,77,0.18)'
+    },
+    preset: {
+      roles: 'Body Beauty · Skincare · Aesthetics',
+      tagline: 'Sculpting facials, lymphatic body rituals, and quiet beauty treatments crafted around your glow.',
+      whatsappLabel: 'Book Beauty Session',
+      links: [
+        {
+          id: 'bb-facial',
+          title: 'Sculpt & Glow Facial',
+          subtitle: '60 min · Buccal lift & botanical infusion',
+          targetType: 'modal',
+          targetValue: 'Sculpt & Glow Facial'
+        },
+        {
+          id: 'bb-lymph',
+          title: 'Lymphatic Body Drainage',
+          subtitle: '75 min · De-bloating & deep contour care',
+          targetType: 'section',
+          targetValue: 'offers'
+        },
+        {
+          id: 'bb-care',
+          title: 'Aftercare & Beauty Shop',
+          subtitle: 'Serums, dry brushes & studio balms',
+          targetType: 'tab',
+          targetValue: 'website'
+        }
+      ],
+      featured: {
+        visible: true,
+        label: 'Most Requested',
+        title: 'Bridal & Event Prep Ritual Package',
+        targetSection: 'offers'
+      },
+      showcase: {
+        visible: true,
+        taglineLead: 'Tactile beauty,',
+        taglineAccent: 'quiet confidence.',
+        ctaLabel: 'Use Velvet Clay Studio'
       }
     }
   },

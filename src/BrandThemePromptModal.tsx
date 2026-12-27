@@ -104,23 +104,27 @@ export default function BrandThemePromptModal({
           {/* Side-by-Side Live Surface Preview */}
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-2xl bg-[#fffdf7] border border-[#e8e4dc] p-4 flex flex-col items-center justify-center gap-2 min-h-[104px]">
-              <img
-                src={logoUrl}
-                alt="Custom logo on light surface"
-                referrerPolicy="no-referrer"
-                className="h-10 max-w-[160px] object-contain"
-              />
+              {logoUrl?.trim() ? (
+                <img
+                  src={logoUrl.trim()}
+                  alt="Custom logo on light surface"
+                  referrerPolicy="no-referrer"
+                  className="h-10 max-w-[160px] object-contain"
+                />
+              ) : null}
               <span className="text-[10px] font-semibold uppercase tracking-wider text-[#66636b]">
                 Website (Light)
               </span>
             </div>
             <div className="rounded-2xl bg-[#07070b] border border-white/[0.1] p-4 flex flex-col items-center justify-center gap-2 min-h-[104px]">
-              <img
-                src={logoUrl}
-                alt="Custom logo on dark surface"
-                referrerPolicy="no-referrer"
-                className="h-10 max-w-[160px] object-contain"
-              />
+              {logoUrl?.trim() ? (
+                <img
+                  src={logoUrl.trim()}
+                  alt="Custom logo on dark surface"
+                  referrerPolicy="no-referrer"
+                  className="h-10 max-w-[160px] object-contain"
+                />
+              ) : null}
               <span className="text-[11px] font-medium text-[#9a9aa6]">
                 Offers (Dark)
               </span>

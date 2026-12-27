@@ -436,6 +436,153 @@ function TemplateMiniPreview({ spec }: { spec: BioTemplateSpec }) {
     );
   }
 
+  if (spec.id === 'botanical-spa') {
+    return (
+      <div
+        className="w-full h-44 rounded-xl p-3 flex flex-col items-center justify-between"
+        style={{ backgroundColor: bg, border: `1px solid ${border}` }}
+      >
+        <div className="flex flex-col items-center gap-1">
+          <div
+            className="w-9 h-11 rounded-t-full rounded-b-md"
+            style={{ backgroundColor: '#e4ddd1', border: `1px solid ${border}` }}
+          />
+          <div className="h-2 w-20 rounded-full" style={{ backgroundColor: text, opacity: 0.85 }} />
+        </div>
+        <div className="h-5 w-full rounded-full" style={{ backgroundColor: accent }} />
+        <div className="w-full divide-y" style={{ borderColor: border }}>
+          {['01', '02', '03'].map(num => (
+            <div key={num} className="py-1 flex items-center gap-2" style={{ borderColor: border }}>
+              <span className="text-[7px] italic font-serif" style={{ color: accent }}>{num}</span>
+              <div className="h-1.5 flex-1 rounded-full" style={{ backgroundColor: text, opacity: 0.25 }} />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (spec.id === 'clinical-care') {
+    return (
+      <div
+        className="w-full h-44 rounded-xl p-3 flex flex-col items-center justify-between"
+        style={{ backgroundColor: bg, border: `1px solid ${border}` }}
+      >
+        <div className="flex flex-col items-center gap-1">
+          <div className="w-9 h-9 rounded-lg" style={{ backgroundColor: '#dcecee', border: `1.5px solid ${border}` }} />
+          <div className="h-2 w-20 rounded-full" style={{ backgroundColor: text }} />
+          <div className="text-[6px]" style={{ color: muted }}>In-clinic · Telehealth</div>
+        </div>
+        <div className="h-5 w-full rounded-lg" style={{ backgroundColor: accent }} />
+        <div className="w-full space-y-1.5">
+          {[0, 1].map(i => (
+            <div key={i} className="h-5 w-full rounded-lg" style={{ backgroundColor: surface, border: `1px solid ${border}` }} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (spec.id === 'optometry-studio') {
+    return (
+      <div
+        className="w-full h-44 rounded-xl p-3 flex flex-col items-center justify-between"
+        style={{ backgroundColor: bg, border: `1px solid ${border}` }}
+      >
+        <div className="flex flex-col items-center gap-1.5">
+          <div
+            className="w-11 h-11 rounded-full flex items-center justify-center"
+            style={{ border: `1px solid ${border}` }}
+          >
+            <div className="w-8 h-8 rounded-full" style={{ backgroundColor: '#dfd9ce', border: `1px solid ${accent}` }} />
+          </div>
+          <div className="h-2 w-20 rounded-full" style={{ backgroundColor: text }} />
+        </div>
+        <div className="h-5 w-full rounded-full" style={{ backgroundColor: accent }} />
+        <div className="w-full divide-y" style={{ borderColor: border }}>
+          {[0, 1, 2].map(i => (
+            <div key={i} className="py-1 flex items-center justify-between" style={{ borderColor: border }}>
+              <div className="h-1.5 w-20 rounded-full" style={{ backgroundColor: text, opacity: 0.35 }} />
+              <span className="text-[6px]" style={{ color: accent }}>↗</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (spec.id === 'herbal-apothecary') {
+    return (
+      <div
+        className="w-full h-44 rounded-xl p-3 flex flex-col items-center justify-between"
+        style={{ backgroundColor: bg, border: `1px solid ${border}` }}
+      >
+        <div className="flex flex-col items-center gap-1">
+          <div
+            className="w-9 h-11 rounded-t-full rounded-b-sm"
+            style={{ backgroundColor: surface, border: `1px solid ${accent}` }}
+          />
+          <div className="h-2 w-20 rounded-full" style={{ backgroundColor: text }} />
+        </div>
+        <div className="h-5 w-full rounded-full" style={{ backgroundColor: accent }} />
+        <div className="w-full divide-y" style={{ borderColor: border }}>
+          {['i.', 'ii.', 'iii.'].map(num => (
+            <div key={num} className="py-1 flex items-center gap-2" style={{ borderColor: border }}>
+              <span className="text-[7px] italic font-serif" style={{ color: accent }}>{num}</span>
+              <div className="h-1.5 flex-1 rounded-full" style={{ backgroundColor: text, opacity: 0.32 }} />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (spec.id === 'dental-studio') {
+    return (
+      <div
+        className="w-full h-44 rounded-xl p-3 flex flex-col items-center justify-between"
+        style={{ backgroundColor: bg, border: `1px solid ${border}` }}
+      >
+        <div className="flex flex-col items-center gap-1.5">
+          <div
+            className="w-10 h-10 rounded-full"
+            style={{ backgroundColor: '#e2efed', border: `2px solid ${surface}`, boxShadow: `0 0 0 1px ${border}` }}
+          />
+          <div className="h-2 w-20 rounded-full" style={{ backgroundColor: text }} />
+        </div>
+        <div className="h-5 w-full rounded-full" style={{ backgroundColor: accent }} />
+        <div className="w-full space-y-1.5">
+          {[0, 1, 2].map(i => (
+            <div key={i} className="h-4.5 w-full rounded-lg" style={{ backgroundColor: surface, border: `1px solid ${border}` }} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (spec.id === 'body-beauty') {
+    return (
+      <div
+        className="w-full h-44 rounded-xl p-3 flex flex-col items-center justify-between"
+        style={{ backgroundColor: bg, border: `1px solid ${border}` }}
+      >
+        <div className="flex flex-col items-center gap-1">
+          <div
+            className="w-8 h-11 rounded-full"
+            style={{ backgroundColor: '#e6d6d2', border: `1px solid ${accent}` }}
+          />
+          <div className="h-2 w-20 rounded-full" style={{ backgroundColor: text }} />
+        </div>
+        <div className="h-5 w-full rounded-full" style={{ backgroundColor: accent }} />
+        <div className="w-full space-y-1.5">
+          {[0, 1].map(i => (
+            <div key={i} className="h-5 w-full rounded-xl" style={{ backgroundColor: surface, border: `1px solid ${border}` }} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   if (spec.id === 'synth-media') {
     return (
       <div

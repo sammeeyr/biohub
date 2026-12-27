@@ -372,6 +372,7 @@
         "reviewCount": { "type": "number" },
         "policy": { "type": "string", "minLength": 0, "maxLength": 400 },
         "depositNote": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "themeId": { "type": "string", "enum": ["classic", "linen", "mineral", "tortoise", "moss", "ceramic", "clay"] },
         "galleryUrls": { "type": "array", "description": "Up to 6 venue gallery image URLs." },
         "hours": { "type": "array", "description": "7-day opening hours list ({ day, open, close, closed })." },
         "updatedAt": { "type": "string", "format": "date-time" },

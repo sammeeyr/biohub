@@ -266,12 +266,14 @@ export default function WebsiteProjectsPage({
                           : 'aspect-[16/10]'
                       }`}
                     >
-                      <img
-                        src={project.image}
-                        alt={project.imageAlt}
-                        loading={idx < 2 ? 'eager' : 'lazy'}
-                        className="w-full h-full object-cover object-top transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
-                      />
+                      {project.image?.trim() ? (
+                        <img
+                          src={project.image.trim()}
+                          alt={project.imageAlt}
+                          loading={idx < 2 ? 'eager' : 'lazy'}
+                          className="w-full h-full object-cover object-top transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
+                        />
+                      ) : null}
                     </div>
                   </button>
 
@@ -363,12 +365,14 @@ export default function WebsiteProjectsPage({
                   onClick={() => setSelectedProject(project)}
                   className="md:col-span-4 aspect-[16/10] md:aspect-auto bg-[#eae6dc] overflow-hidden cursor-pointer border-b md:border-b-0 md:border-r border-[#ece7dd]"
                 >
-                  <img
-                    src={project.image}
-                    alt={project.imageAlt}
-                    loading="lazy"
-                    className="w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.03]"
-                  />
+                  {project.image?.trim() ? (
+                    <img
+                      src={project.image.trim()}
+                      alt={project.imageAlt}
+                      loading="lazy"
+                      className="w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.03]"
+                    />
+                  ) : null}
                 </button>
                 <div className="md:col-span-8 p-6 flex flex-col justify-between gap-4">
                   <div className="space-y-2">
@@ -509,11 +513,13 @@ export default function WebsiteProjectsPage({
                   </span>
                 </div>
                 <div className="aspect-[16/9] bg-[#eae6dc] overflow-hidden">
-                  <img
-                    src={selectedProject.image}
-                    alt={selectedProject.imageAlt}
-                    className="w-full h-full object-cover object-top"
-                  />
+                  {selectedProject.image?.trim() ? (
+                    <img
+                      src={selectedProject.image.trim()}
+                      alt={selectedProject.imageAlt}
+                      className="w-full h-full object-cover object-top"
+                    />
+                  ) : null}
                 </div>
               </div>
 

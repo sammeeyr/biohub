@@ -360,12 +360,14 @@ export default function StorefrontView({
                                 : 'border-[#e0dbd0] opacity-70 hover:opacity-100'
                             }`}
                           >
-                            <img
-                              src={thumbUrl}
-                              alt=""
-                              loading="lazy"
-                              className="w-full h-full object-cover"
-                            />
+                            {thumbUrl?.trim() ? (
+                              <img
+                                src={thumbUrl.trim()}
+                                alt=""
+                                loading="lazy"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : null}
                           </button>
                         );
                       })}

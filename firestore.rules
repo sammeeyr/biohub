@@ -262,7 +262,7 @@ service cloud.firestore {
 
     function isValidBookingProfile(data) {
       return data.keys().hasAll(['venueName', 'tagline', 'address', 'city', 'phone', 'currency', 'rating', 'reviewCount', 'policy', 'depositNote', 'galleryUrls', 'hours', 'updatedAt', 'updatedBy']) &&
-        data.keys().hasOnly(['venueName', 'tagline', 'address', 'city', 'phone', 'currency', 'rating', 'reviewCount', 'policy', 'depositNote', 'galleryUrls', 'hours', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['venueName', 'tagline', 'address', 'city', 'phone', 'currency', 'rating', 'reviewCount', 'policy', 'depositNote', 'themeId', 'galleryUrls', 'hours', 'updatedAt', 'updatedBy']) &&
         data.venueName is string && data.venueName.size() >= 1 && data.venueName.size() <= 100 &&
         data.tagline is string && data.tagline.size() <= 220 &&
         data.address is string && data.address.size() <= 220 &&
@@ -273,6 +273,7 @@ service cloud.firestore {
         data.reviewCount is number && data.reviewCount >= 0 && data.reviewCount <= 100000 &&
         data.policy is string && data.policy.size() <= 400 &&
         data.depositNote is string && data.depositNote.size() <= 240 &&
+        (!('themeId' in data) || data.themeId in ['classic', 'linen', 'mineral', 'tortoise', 'moss', 'ceramic', 'clay']) &&
         data.galleryUrls is list && data.galleryUrls.size() <= 6 &&
         (data.galleryUrls.size() == 0 || (data.galleryUrls[0] is string && data.galleryUrls[0].size() <= 2000)) &&
         data.hours is list && data.hours.size() <= 7 &&
@@ -548,7 +549,7 @@ service cloud.firestore {
           ((docId == 'payments' && isValidPaymentSettings(incoming()) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['currency', 'codFee', 'methods', 'updatedAt', 'updatedBy'])) ||
            (docId == 'booking' && isValidBookingProfile(incoming()) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['venueName', 'tagline', 'address', 'city', 'phone', 'currency', 'rating', 'reviewCount', 'policy', 'depositNote', 'galleryUrls', 'hours', 'updatedAt', 'updatedBy']))) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['venueName', 'tagline', 'address', 'city', 'phone', 'currency', 'rating', 'reviewCount', 'policy', 'depositNote', 'themeId', 'galleryUrls', 'hours', 'updatedAt', 'updatedBy']))) &&
           incoming().updatedAt == request.time;
 
         allow delete: if false;

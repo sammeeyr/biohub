@@ -1088,11 +1088,13 @@ export default function App() {
                       className="glow-pulse absolute -inset-3 rounded-3xl bg-gradient-to-br from-[#ff1717]/35 via-transparent to-[#2563eb]/25 blur-2xl"
                     />
                     <div className="relative rounded-3xl overflow-hidden border border-[#ff1717]/40 bg-[#0b0b0e] shadow-[0_24px_60px_rgba(0,0,0,0.8)] aspect-[4/5]">
-                      <img
-                        src={config.masterkit.posterUrl}
-                        alt="Samuel Emmanuel - iamSea AI: Learn. Create. Automate."
-                        className="w-full h-full object-cover"
-                      />
+                      {config.masterkit.posterUrl?.trim() ? (
+                        <img
+                          src={config.masterkit.posterUrl.trim()}
+                          alt="Samuel Emmanuel - iamSea AI: Learn. Create. Automate."
+                          className="w-full h-full object-cover"
+                        />
+                      ) : null}
                     </div>
                   </div>
                 </div>

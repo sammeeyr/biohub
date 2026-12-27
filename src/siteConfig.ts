@@ -5,7 +5,7 @@
 
 import type { ContentBlock, SitePermissions } from './blocks';
 import { normalizeBlocks } from './blocks';
-import type { BioTemplateId, OfferType } from './bioTemplates';
+import type { BioOrganicTheme, BioTemplateId, OfferType } from './bioTemplates';
 import type { BrandingConfig } from './brandTheme';
 import { DEFAULT_BRANDING, mergeBranding } from './brandTheme';
 
@@ -133,6 +133,7 @@ export interface SiteConfig {
     tagline: string;
     avatarUrl: string;
     banner?: BioBannerConfig;
+    organicTheme?: BioOrganicTheme;
     whatsappLabel: string;
     whatsappUrl: string;
     socials: {

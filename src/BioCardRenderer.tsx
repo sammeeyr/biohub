@@ -23,6 +23,7 @@ import {
 } from './siteConfig';
 import { getBioTemplate } from './bioTemplates';
 import { BioHubWordmark } from './BioHubLogo';
+import HealthBioCard, { isHealthTemplateId } from './HealthBioTemplates';
 
 interface SocialIcons {
   tiktok: React.ReactNode;
@@ -68,7 +69,8 @@ function BioTopBanner({
     setFailed(false);
   }, [banner.imageUrl]);
 
-  if (!banner.imageUrl || !isSafeBannerUrl(banner.imageUrl) || failed) return null;
+  const bannerUrl = (banner.imageUrl ?? '').trim();
+  if (!bannerUrl || !isSafeBannerUrl(bannerUrl) || failed) return null;
 
   return (
     <div
@@ -78,7 +80,7 @@ function BioTopBanner({
       } ${className}`}
     >
       <img
-        src={banner.imageUrl}
+        src={bannerUrl}
         alt=""
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
@@ -101,6 +103,49 @@ function BioTopBanner({
   );
 }
 
+function getDisplayInitials(name: string): string {
+  const initials = (name || '')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(part => part[0]?.toUpperCase() || '')
+    .join('');
+  return initials || 'L';
+}
+
+function SafeCardImg({
+  src,
+  alt,
+  className = '',
+  fallback
+}: {
+  src?: string | null;
+  alt: string;
+  className?: string;
+  fallback?: React.ReactNode;
+}) {
+  const cleanSrc = (src ?? '').trim();
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [cleanSrc]);
+
+  if (!cleanSrc || failed) {
+    return fallback ? <>{fallback}</> : null;
+  }
+
+  return (
+    <img
+      src={cleanSrc}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className={className}
+    />
+  );
+}
+
 export default function BioCardRenderer({
   bio,
   isSignedIn,
@@ -116,7 +161,27 @@ export default function BioCardRenderer({
   const template = getBioTemplate(bio.templateId);
   const id = template.id;
   const banner = normalizeBioBanner(bio.banner);
-  const hasBanner = Boolean(banner.imageUrl && isSafeBannerUrl(banner.imageUrl));
+  const hasBanner = Boolean((banner.imageUrl ?? '').trim() && isSafeBannerUrl((banner.imageUrl ?? '').trim()));
+  const initials = getDisplayInitials(bio.displayName);
+
+  if (isHealthTemplateId(id)) {
+    return (
+      <HealthBioCard
+        templateId={id}
+        bio={bio}
+        banner={banner}
+        hasBanner={hasBanner}
+        isSignedIn={isSignedIn}
+        copiedLink={copiedLink}
+        roleParts={roleParts}
+        socialIcons={socialIcons}
+        onOpenAccount={onOpenAccount}
+        onShare={onShare}
+        onLinkClick={onLinkClick}
+        onOpenFeatured={onOpenFeatured}
+      />
+    );
+  }
 
   const renderSocialRow = (
     tone: 'dark' | 'light' | 'cobalt' | 'champagne' | 'gold' | 'crimson' | 'studio'
@@ -306,11 +371,19 @@ export default function BioCardRenderer({
             {hasBanner ? (
               <BioTopBanner banner={banner} fadeColor="#0e0e0e" fillParent />
             ) : (
-              <img
+              <SafeCardImg
                 src={bio.avatarUrl}
                 alt={bio.displayName}
-                referrerPolicy="no-referrer"
                 className="w-full h-full object-cover object-[50%_18%] grayscale contrast-[1.12] brightness-[0.86]"
+                fallback={
+                  <div
+                    role="img"
+                    aria-label={bio.displayName}
+                    className="w-full h-full flex items-center justify-center bg-[radial-gradient(circle_at_50%_30%,#27241f_0%,#0e0e0e_78%)] font-['Playfair_Display'] text-5xl text-[#dac5a7]/70 select-none"
+                  >
+                    {initials}
+                  </div>
+                }
               />
             )}
             <div
@@ -384,11 +457,15 @@ export default function BioCardRenderer({
                 className="w-full mt-2 rounded-[2px] bg-[#171512] border border-[#dac5a7]/25 hover:border-[#dac5a7]/60 p-3 flex items-center gap-3 text-left transition-colors cursor-pointer"
               >
                 <div className="w-16 h-14 rounded-[2px] overflow-hidden shrink-0 bg-[#0e0e0e] border border-[#dac5a7]/15">
-                  <img
+                  <SafeCardImg
                     src={bio.featured.imageUrl}
                     alt={bio.featured.title}
-                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover object-top grayscale hover:grayscale-0 transition-all"
+                    fallback={
+                      <div className="w-full h-full flex items-center justify-center text-[#dac5a7]/55">
+                        <Sparkles className="w-4 h-4" />
+                      </div>
+                    }
                   />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -525,11 +602,19 @@ export default function BioCardRenderer({
 
             {/* Portrait Card with Bottom Dark Nameplate Overlay */}
             <div className="mt-5 relative rounded-2xl overflow-hidden border border-white/[0.12] bg-[#16161a] h-64">
-              <img
+              <SafeCardImg
                 src={bio.avatarUrl}
                 alt={bio.displayName}
-                referrerPolicy="no-referrer"
                 className="w-full h-full object-cover object-top"
+                fallback={
+                  <div
+                    role="img"
+                    aria-label={bio.displayName}
+                    className="w-full h-full flex items-center justify-center bg-[radial-gradient(circle_at_50%_30%,#272214_0%,#111114_80%)] font-['Playfair_Display'] text-5xl font-bold text-[#eab308]/80 select-none"
+                  >
+                    {initials}
+                  </div>
+                }
               />
               <div
                 aria-hidden="true"
@@ -609,10 +694,9 @@ export default function BioCardRenderer({
             {hasBanner ? (
               <BioTopBanner banner={banner} fadeColor="#141519" fillParent className="z-0" />
             ) : (
-              <img
+              <SafeCardImg
                 src={bio.avatarUrl}
                 alt={bio.displayName}
-                referrerPolicy="no-referrer"
                 className="pointer-events-none absolute right-0 bottom-0 h-full w-[62%] object-cover object-top opacity-55"
               />
             )}
@@ -678,11 +762,15 @@ export default function BioCardRenderer({
               className="w-full rounded-2xl bg-[#181920] border border-white/[0.08] hover:border-[#ef3e36]/55 overflow-hidden text-left transition-colors cursor-pointer group"
             >
               <div className="relative h-36 w-full bg-[#0d0d10]">
-                <img
+                <SafeCardImg
                   src={bio.featured.imageUrl}
                   alt={bio.featured.title}
-                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-500"
+                  fallback={
+                    <div className="w-full h-full flex items-center justify-center bg-[linear-gradient(135deg,#252730_0%,#121318_100%)] text-[#ef3e36]/75">
+                      <Sparkles className="w-7 h-7" />
+                    </div>
+                  }
                 />
                 <div
                   aria-hidden="true"
@@ -798,11 +886,19 @@ export default function BioCardRenderer({
           <div className="px-5 pb-6 -mt-14 relative z-10">
             <div className="flex flex-col items-center text-center gap-3 mb-3.5">
               <div className="w-36 h-36 rounded-2xl overflow-hidden bg-[#161820] ring-4 ring-[#0c0d11] shrink-0 border border-white/[0.12] shadow-xl">
-                <img
+                <SafeCardImg
                   src={bio.avatarUrl}
                   alt={bio.displayName}
-                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-top"
+                  fallback={
+                    <div
+                      role="img"
+                      aria-label={bio.displayName}
+                      className="w-full h-full flex items-center justify-center bg-[#1c1f29] font-['Space_Grotesk'] text-3xl font-bold text-[#fbbf24] select-none"
+                    >
+                      {initials}
+                    </div>
+                  }
                 />
               </div>
               <div className="min-w-0">
@@ -863,11 +959,15 @@ export default function BioCardRenderer({
                 className="mt-3.5 w-full rounded-2xl bg-[#161820] border border-[#fbbf24]/28 hover:border-[#fbbf24]/60 p-2.5 flex items-center gap-3 text-left transition-colors cursor-pointer"
               >
                 <div className="w-16 h-14 rounded-xl overflow-hidden bg-slate-900 shrink-0">
-                  <img
+                  <SafeCardImg
                     src={bio.featured.imageUrl}
                     alt={bio.featured.title}
-                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover object-top"
+                    fallback={
+                      <div className="w-full h-full flex items-center justify-center text-[#fbbf24]/70">
+                        <Sparkles className="w-4 h-4" />
+                      </div>
+                    }
                   />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -896,11 +996,19 @@ export default function BioCardRenderer({
             {hasBanner ? (
               <BioTopBanner banner={banner} fadeColor="#110f0d" fillParent />
             ) : (
-              <img
+              <SafeCardImg
                 src={bio.avatarUrl}
                 alt={bio.displayName}
-                referrerPolicy="no-referrer"
                 className="w-full h-full object-cover object-[50%_20%]"
+                fallback={
+                  <div
+                    role="img"
+                    aria-label={bio.displayName}
+                    className="w-full h-full flex items-center justify-center bg-[radial-gradient(circle_at_50%_30%,#2a241d_0%,#110f0d_82%)] font-['Playfair_Display'] text-5xl text-[#d4b483]/75 select-none"
+                  >
+                    {initials}
+                  </div>
+                }
               />
             )}
             <div
@@ -968,11 +1076,15 @@ export default function BioCardRenderer({
                 className="w-full rounded-xl bg-[#1b1815] border border-[#d4b483]/25 hover:border-[#d4b483]/55 p-3 flex items-center gap-3 text-left transition-colors cursor-pointer"
               >
                 <div className="w-14 h-14 rounded-lg overflow-hidden shrink-0 bg-[#110f0d]">
-                  <img
+                  <SafeCardImg
                     src={bio.featured.imageUrl}
                     alt={bio.featured.title}
-                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover object-top"
+                    fallback={
+                      <div className="w-full h-full flex items-center justify-center text-[#d4b483]/70">
+                        <Sparkles className="w-4 h-4" />
+                      </div>
+                    }
                   />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -1009,10 +1121,9 @@ export default function BioCardRenderer({
             {hasBanner ? (
               <BioTopBanner banner={banner} fadeColor="#09090b" fillParent />
             ) : (
-              <img
+              <SafeCardImg
                 src={bio.featured.imageUrl || bio.avatarUrl}
                 alt={bio.displayName}
-                referrerPolicy="no-referrer"
                 className="w-full h-full object-cover object-center contrast-[1.08]"
               />
             )}
@@ -1023,11 +1134,19 @@ export default function BioCardRenderer({
             <div className="absolute inset-x-0 top-0 px-5 pt-4">{renderTopControls(false)}</div>
             <div className="absolute inset-x-5 bottom-4 flex items-end gap-3.5">
               <div className="w-28 h-28 rounded-2xl overflow-hidden border border-[#e4d5be]/35 bg-[#09090b] shrink-0 shadow-xl">
-                <img
+                <SafeCardImg
                   src={bio.avatarUrl}
                   alt={bio.displayName}
-                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-top"
+                  fallback={
+                    <div
+                      role="img"
+                      aria-label={bio.displayName}
+                      className="w-full h-full flex items-center justify-center bg-[#18181f] font-['Playfair_Display'] italic text-3xl text-[#e4d5be] select-none"
+                    >
+                      {initials}
+                    </div>
+                  }
                 />
               </div>
               <div className="min-w-0 pb-1">
@@ -1119,11 +1238,19 @@ export default function BioCardRenderer({
 
           <div className="relative z-10 flex flex-col items-center text-center gap-3.5 pb-5 border-b border-[#141416]/12">
             <div className="w-[148px] h-[148px] rounded-2xl overflow-hidden bg-[#e5e2d9] shrink-0 border border-[#141416]/10 shadow-md">
-              <img
+              <SafeCardImg
                 src={bio.avatarUrl}
                 alt={bio.displayName}
-                referrerPolicy="no-referrer"
                 className="w-full h-full object-cover object-top"
+                fallback={
+                  <div
+                    role="img"
+                    aria-label={bio.displayName}
+                    className="w-full h-full flex items-center justify-center bg-[#e5e2d9] font-['Space_Grotesk'] text-3xl font-bold text-[#141416] select-none"
+                  >
+                    {initials}
+                  </div>
+                }
               />
             </div>
             <div className="min-w-0">
@@ -1183,11 +1310,15 @@ export default function BioCardRenderer({
               className="mt-4 w-full rounded-xl bg-white border border-[#141416]/12 hover:border-[#141416]/40 p-2.5 flex items-center gap-3 text-left transition-colors cursor-pointer"
             >
               <div className="w-16 h-14 rounded-lg overflow-hidden bg-[#e5e2d9] shrink-0">
-                <img
+                <SafeCardImg
                   src={bio.featured.imageUrl}
                   alt={bio.featured.title}
-                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-top"
+                  fallback={
+                    <div className="w-full h-full flex items-center justify-center text-[#b45309]/70">
+                      <Sparkles className="w-4 h-4" />
+                    </div>
+                  }
                 />
               </div>
               <div className="min-w-0 flex-1">
@@ -1220,11 +1351,19 @@ export default function BioCardRenderer({
           <div className="relative z-10 text-center mb-5">
             <div className="relative inline-flex items-center justify-center mb-4">
               <div className="w-44 h-44 rounded-full overflow-hidden ring-2 ring-cyan-300/60 shadow-[0_0_28px_rgba(59,130,246,0.45)] bg-slate-900">
-                <img
+                <SafeCardImg
                   src={bio.avatarUrl}
                   alt={bio.displayName}
-                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-top"
+                  fallback={
+                    <div
+                      role="img"
+                      aria-label={bio.displayName}
+                      className="w-full h-full flex items-center justify-center bg-[#0f234b] font-['Space_Grotesk'] text-4xl font-bold text-cyan-200 select-none"
+                    >
+                      {initials}
+                    </div>
+                  }
                 />
               </div>
             </div>
@@ -1280,11 +1419,15 @@ export default function BioCardRenderer({
               className="mt-4 w-full rounded-2xl bg-blue-950/70 border border-cyan-300/30 hover:border-cyan-300/60 p-2.5 flex items-center gap-3 text-left transition-colors cursor-pointer"
             >
               <div className="w-16 h-14 rounded-xl overflow-hidden shrink-0 border border-blue-400/25 bg-slate-900">
-                <img
+                <SafeCardImg
                   src={bio.featured.imageUrl}
                   alt={bio.featured.title}
-                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-top"
+                  fallback={
+                    <div className="w-full h-full flex items-center justify-center text-cyan-300/70">
+                      <Sparkles className="w-4 h-4" />
+                    </div>
+                  }
                 />
               </div>
               <div className="min-w-0 flex-1">
@@ -1310,11 +1453,19 @@ export default function BioCardRenderer({
 
           <div className="relative z-10 text-center pb-5 border-b border-[#111114]/10">
             <div className="w-40 h-40 rounded-full overflow-hidden mx-auto mb-4 ring-2 ring-[#dc2626]/25 bg-neutral-100 shadow-md">
-              <img
+              <SafeCardImg
                 src={bio.avatarUrl}
                 alt={bio.displayName}
-                referrerPolicy="no-referrer"
                 className="w-full h-full object-cover object-top"
+                fallback={
+                  <div
+                    role="img"
+                    aria-label={bio.displayName}
+                    className="w-full h-full flex items-center justify-center bg-neutral-100 font-['Space_Grotesk'] text-4xl font-bold text-[#111114] select-none"
+                  >
+                    {initials}
+                  </div>
+                }
               />
             </div>
             <h1 className="font-['Space_Grotesk'] text-xl font-bold text-[#111114]">
@@ -1334,11 +1485,15 @@ export default function BioCardRenderer({
               className="mt-4 w-full rounded-2xl bg-[#111114] text-white p-3 flex items-center gap-3.5 text-left hover:bg-[#1f1f26] transition-colors cursor-pointer"
             >
               <div className="w-18 h-16 rounded-xl overflow-hidden shrink-0 bg-neutral-800">
-                <img
+                <SafeCardImg
                   src={bio.featured.imageUrl}
                   alt={bio.featured.title}
-                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-top"
+                  fallback={
+                    <div className="w-full h-full flex items-center justify-center text-amber-300/75">
+                      <Sparkles className="w-4 h-4" />
+                    </div>
+                  }
                 />
               </div>
               <div className="min-w-0 flex-1">
@@ -1394,11 +1549,19 @@ export default function BioCardRenderer({
 
           <div className="relative z-10 text-center pb-5">
             <div className="w-44 h-44 rounded-[36px] overflow-hidden mx-auto mb-4 border-2 border-[#166534]/25 bg-[#dce7de] shadow-md">
-              <img
+              <SafeCardImg
                 src={bio.avatarUrl}
                 alt={bio.displayName}
-                referrerPolicy="no-referrer"
                 className="w-full h-full object-cover object-top"
+                fallback={
+                  <div
+                    role="img"
+                    aria-label={bio.displayName}
+                    className="w-full h-full flex items-center justify-center bg-[#dce7de] font-['Space_Grotesk'] text-4xl font-semibold text-[#166534] select-none"
+                  >
+                    {initials}
+                  </div>
+                }
               />
             </div>
             <h1 className="font-['Space_Grotesk'] text-[22px] font-semibold text-[#14261c] tracking-tight">
@@ -1447,11 +1610,15 @@ export default function BioCardRenderer({
               className="mt-4 w-full rounded-2xl bg-[#e3ede5] border border-[#166534]/20 p-3 flex items-center gap-3 text-left hover:border-[#166534]/45 transition-colors cursor-pointer"
             >
               <div className="w-15 h-14 rounded-xl overflow-hidden shrink-0 bg-[#cbd9ce]">
-                <img
+                <SafeCardImg
                   src={bio.featured.imageUrl}
                   alt={bio.featured.title}
-                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-top"
+                  fallback={
+                    <div className="w-full h-full flex items-center justify-center text-[#166534]/70">
+                      <Sparkles className="w-4 h-4" />
+                    </div>
+                  }
                 />
               </div>
               <div className="min-w-0 flex-1">
@@ -1483,11 +1650,19 @@ export default function BioCardRenderer({
 
           <div className="relative z-10 flex flex-col items-center text-center gap-3 mb-4">
             <div className="w-36 h-36 rounded-2xl overflow-hidden ring-2 ring-purple-400/55 shrink-0 bg-[#1d152e] shadow-xl">
-              <img
+              <SafeCardImg
                 src={bio.avatarUrl}
                 alt={bio.displayName}
-                referrerPolicy="no-referrer"
                 className="w-full h-full object-cover object-top"
+                fallback={
+                  <div
+                    role="img"
+                    aria-label={bio.displayName}
+                    className="w-full h-full flex items-center justify-center bg-[#25193d] font-['Space_Grotesk'] text-3xl font-bold text-purple-200 select-none"
+                  >
+                    {initials}
+                  </div>
+                }
               />
             </div>
             <div className="min-w-0">
@@ -1507,11 +1682,15 @@ export default function BioCardRenderer({
               className="mb-3.5 w-full rounded-2xl bg-[linear-gradient(110deg,rgba(168,85,247,0.28),rgba(236,72,153,0.22))] border border-purple-300/35 p-3 flex items-center gap-3 text-left hover:border-pink-300/60 transition-colors cursor-pointer"
             >
               <div className="w-16 h-14 rounded-xl overflow-hidden shrink-0 bg-purple-950">
-                <img
+                <SafeCardImg
                   src={bio.featured.imageUrl}
                   alt={bio.featured.title}
-                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-top"
+                  fallback={
+                    <div className="w-full h-full flex items-center justify-center text-pink-200/75">
+                      <Sparkles className="w-4 h-4" />
+                    </div>
+                  }
                 />
               </div>
               <div className="min-w-0 flex-1">
@@ -1591,11 +1770,19 @@ export default function BioCardRenderer({
                 className="avatar-morph-halo absolute -inset-[3px] bg-[conic-gradient(from_140deg,#ff1717,#ffcc00,#ff1717)] opacity-95"
               />
               <div className="relative w-48 h-48 rounded-full overflow-hidden bg-[#0a0a0c] ring-2 ring-[#070709] shadow-2xl">
-                <img
+                <SafeCardImg
                   src={bio.avatarUrl}
                   alt={bio.displayName}
-                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-[50%_22%] scale-[1.5] origin-[10%_45%]"
+                  fallback={
+                    <div
+                      role="img"
+                      aria-label={bio.displayName}
+                      className="w-full h-full flex items-center justify-center bg-[#141418] font-['Space_Grotesk'] text-5xl font-bold text-white/85 select-none"
+                    >
+                      {initials}
+                    </div>
+                  }
                 />
               </div>
             </div>
@@ -1680,11 +1867,15 @@ export default function BioCardRenderer({
               className="bio-stagger link-card-morph relative z-10 mt-4 w-full group rounded-2xl bg-[#0e0e13] border border-white/[0.1] hover:border-[#ffcc00]/55 p-2.5 flex items-center gap-3.5 text-left cursor-pointer"
             >
               <div className="relative z-10 w-20 h-16 rounded-xl overflow-hidden shrink-0 border border-white/[0.1] bg-[#060608]">
-                <img
+                <SafeCardImg
                   src={bio.featured.imageUrl}
                   alt={bio.featured.title}
-                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-top"
+                  fallback={
+                    <div className="w-full h-full flex items-center justify-center text-[#ffcc00]/75">
+                      <Sparkles className="w-5 h-5" />
+                    </div>
+                  }
                 />
               </div>
               <div className="relative z-10 min-w-0 flex-1">

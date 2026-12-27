@@ -655,9 +655,9 @@ export default function AdminStorefrontSection({
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div className="relative w-14 h-12 rounded-lg overflow-hidden bg-white/[0.04] border border-white/[0.08] shrink-0 flex items-center justify-center">
-                      {product.imageUrl ? (
+                      {product.imageUrl?.trim() ? (
                         <img
-                          src={product.imageUrl}
+                          src={product.imageUrl.trim()}
                           alt={product.title}
                           className="w-full h-full object-cover"
                         />
@@ -788,10 +788,10 @@ export default function AdminStorefrontSection({
 
                 {/* Primary Preview */}
                 <div className="relative aspect-[16/9] w-full rounded-xl overflow-hidden bg-[#0e0e14] border border-white/[0.08] flex items-center justify-center">
-                  {previewUrl ? (
+                  {previewUrl?.trim() ? (
                     <>
                       <img
-                        src={previewUrl}
+                        src={previewUrl.trim()}
                         alt="Product preview"
                         className="w-full h-full object-cover"
                       />
@@ -844,11 +844,13 @@ export default function AdminStorefrontSection({
                               aria-label={`Select image ${idx + 1}`}
                               className="w-full h-full block cursor-pointer"
                             >
-                              <img
-                                src={url}
-                                alt={`Thumbnail ${idx + 1}`}
-                                className="w-full h-full object-cover"
-                              />
+                              {url?.trim() ? (
+                                <img
+                                  src={url.trim()}
+                                  alt={`Thumbnail ${idx + 1}`}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : null}
                             </button>
                             {isCover && (
                               <span className="pointer-events-none absolute bottom-0 left-0 right-0 bg-[#ff1717]/90 text-[9px] font-bold text-white text-center py-0.5">

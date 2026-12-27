@@ -62,7 +62,17 @@ import {
 } from 'firebase/firestore';
 import { auth, db, USER_CONSTRAINTS } from './firebase';
 import { BioLinkItem, DEFAULT_SITE_CONFIG, SiteConfig } from './siteConfig';
-import { BIO_TEMPLATES, BioTemplateId } from './bioTemplates';
+import {
+  BIO_TEMPLATES,
+  BioOrganicTheme,
+  BioTemplateId,
+  HUB_CATEGORIES,
+  HubCategory,
+  ORGANIC_CORNER_OPTIONS,
+  ORGANIC_FONT_OPTIONS,
+  ORGANIC_THEME_PRESETS,
+  normalizeBioOrganicTheme
+} from './bioTemplates';
 import BioCardRenderer from './BioCardRenderer';
 import BioBannerControls from './BioBannerControls';
 import AvatarCropModal, {
@@ -155,6 +165,7 @@ export default function UserPageStudio({
   const [bio, setBio] = useState<SiteConfig['bio']>(() =>
     buildDefaultUserBio(user.displayName || '', normalizeHandle(initialHandle))
   );
+  const [templateFilter, setTemplateFilter] = useState<'all' | HubCategory>('all');
 
   // Overview summary counts (bounded one-time reads, never real-time loops)
   const [productCount, setProductCount] = useState<number>(0);
@@ -860,9 +871,9 @@ export default function UserPageStudio({
               className="w-full flex items-center gap-2.5 p-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.06] text-left cursor-pointer"
             >
               <div className="w-8 h-8 rounded-lg bg-[#1a1a24] border border-white/[0.1] overflow-hidden flex items-center justify-center shrink-0">
-                {acctPhotoUrl || user.photoURL ? (
+                {(acctPhotoUrl || user.photoURL || '').trim() ? (
                   <img
-                    src={acctPhotoUrl || user.photoURL || ''}
+                    src={(acctPhotoUrl || user.photoURL || '').trim()}
                     alt={acctDisplayName || user.displayName || 'Account'}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
@@ -1392,9 +1403,9 @@ export default function UserPageStudio({
 
                 <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                   <div className="w-16 h-16 rounded-full bg-[#161620] border border-white/[0.12] overflow-hidden flex items-center justify-center shrink-0">
-                    {acctPhotoUrl ? (
+                    {acctPhotoUrl.trim() ? (
                       <img
-                        src={acctPhotoUrl}
+                        src={acctPhotoUrl.trim()}
                         alt={acctDisplayName || 'Avatar'}
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
@@ -1670,13 +1681,58 @@ export default function UserPageStudio({
                   </div>
                 </div>
 
-                {/* Template Picker (all 12 templates) */}
+                {/* Template Picker (all 18 templates with Hub filter) */}
                 <div className={cardCls}>
-                  <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
-                    Card template
-                  </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
+                      Card template ({BIO_TEMPLATES.length})
+                    </h2>
+                    <span className="text-[11px] text-[#8a8a96]">
+                      {BIO_TEMPLATES.find(t => t.id === bio.templateId)?.name || 'Select style'}
+                    </span>
+                  </div>
+                  <div
+                    role="tablist"
+                    aria-label="Template categories"
+                    className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={templateFilter === 'all'}
+                      onClick={() => setTemplateFilter('all')}
+                      className={`px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                        templateFilter === 'all'
+                          ? 'bg-white text-[#0a0a0f] border-white'
+                          : 'bg-[#07070b] text-[#9a9aa6] border-white/[0.08] hover:text-white'
+                      }`}
+                    >
+                      All
+                    </button>
+                    {HUB_CATEGORIES.map(hub => {
+                      const active = templateFilter === hub.id;
+                      return (
+                        <button
+                          key={hub.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setTemplateFilter(hub.id)}
+                          className={`px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                            active
+                              ? 'bg-white text-[#0a0a0f] border-white'
+                              : 'bg-[#07070b] text-[#9a9aa6] border-white/[0.08] hover:text-white'
+                          }`}
+                        >
+                          {hub.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {BIO_TEMPLATES.map(tpl => {
+                    {BIO_TEMPLATES.filter(
+                      tpl => templateFilter === 'all' || tpl.hub === templateFilter
+                    ).map(tpl => {
                       const active = bio.templateId === tpl.id;
                       return (
                         <button
@@ -1691,13 +1747,193 @@ export default function UserPageStudio({
                               : 'bg-[#07070b] border-white/[0.08] text-[#b4b4c0] hover:border-white/25 hover:text-white'
                           }`}
                         >
-                          <div className="text-xs font-semibold truncate">{tpl.name}</div>
-                          <div className="text-[10px] text-[#8a8a96] truncate">{tpl.category}</div>
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="w-3 h-3 rounded-full shrink-0 border border-white/20"
+                              style={{
+                                background: `linear-gradient(135deg, ${tpl.preview.bg} 48%, ${tpl.preview.accent} 48%)`
+                              }}
+                              aria-hidden="true"
+                            />
+                            <span className="text-xs font-semibold truncate">{tpl.name}</span>
+                          </div>
+                          <div className="text-[10px] text-[#8a8a96] truncate mt-0.5 pl-4">
+                            {tpl.category}
+                          </div>
                         </button>
                       );
                     })}
                   </div>
                 </div>
+
+                {/* Organic Theme Options */}
+                {(() => {
+                  const organic = normalizeBioOrganicTheme(bio.organicTheme);
+                  const activeTpl = BIO_TEMPLATES.find(t => t.id === bio.templateId);
+                  const isHealthTpl = activeTpl?.hub === 'HealthHub';
+                  const updateOrganic = (patch: Partial<BioOrganicTheme>) => {
+                    setBio(prev => ({
+                      ...prev,
+                      organicTheme: {
+                        ...normalizeBioOrganicTheme(prev.organicTheme),
+                        ...patch
+                      }
+                    }));
+                  };
+                  return (
+                    <div className={cardCls}>
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <h2 className="font-['Bricolage_Grotesque',sans-serif] text-base font-bold text-white">
+                            Organic theme options
+                          </h2>
+                          <p className="text-xs text-[#9a9aa6] mt-0.5">
+                            {isHealthTpl
+                              ? 'Customize the palette, typography, corner geometry, and subtle plaster grain on your Health & Beauty card.'
+                              : 'Applies to all 6 Health & Beauty templates (Spas, Clinics, Opticians, Herbal Health, Dental & Body Beauty).'}
+                          </p>
+                        </div>
+                        {!isHealthTpl && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTemplateFilter('HealthHub');
+                              setBio(prev => ({ ...prev, templateId: 'botanical-spa' }));
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-[11px] font-semibold text-white cursor-pointer shrink-0"
+                          >
+                            Try Health &amp; Beauty
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Palette Swatches */}
+                      <div className="space-y-2">
+                        <div className={labelCls}>Color palette</div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          <button
+                            type="button"
+                            aria-pressed={organic.paletteId === 'default'}
+                            onClick={() => updateOrganic({ paletteId: 'default' })}
+                            className={`rounded-xl p-2 border text-left transition-colors cursor-pointer flex items-center gap-2 ${
+                              organic.paletteId === 'default'
+                                ? 'border-white bg-white/[0.09] text-white'
+                                : 'border-white/[0.08] bg-[#07070b] text-[#a8a8b5] hover:border-white/25'
+                            }`}
+                          >
+                            <span
+                              className="w-5 h-5 rounded-full shrink-0 border border-white/20"
+                              style={{
+                                background:
+                                  'conic-gradient(#f7f3ed 0 33%, #0f6a73 33% 66%, #7e464d 66% 100%)'
+                              }}
+                              aria-hidden="true"
+                            />
+                            <span className="text-[11px] font-semibold truncate">Default</span>
+                          </button>
+                          {ORGANIC_THEME_PRESETS.map(preset => {
+                            const active = organic.paletteId === preset.id;
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                aria-pressed={active}
+                                title={preset.vibe}
+                                onClick={() => updateOrganic({ paletteId: preset.id })}
+                                className={`rounded-xl p-2 border text-left transition-colors cursor-pointer flex items-center gap-2 ${
+                                  active
+                                    ? 'border-white bg-white/[0.09] text-white'
+                                    : 'border-white/[0.08] bg-[#07070b] text-[#a8a8b5] hover:border-white/25'
+                                }`}
+                              >
+                                <span
+                                  className="w-5 h-5 rounded-full shrink-0 border border-white/20"
+                                  style={{
+                                    background: `linear-gradient(135deg, ${preset.bg} 48%, ${preset.accent} 48%)`
+                                  }}
+                                  aria-hidden="true"
+                                />
+                                <span className="text-[11px] font-semibold truncate">
+                                  {preset.name}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Typography & Corners */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                          <div className={labelCls}>Typography</div>
+                          <div className="space-y-1.5">
+                            {ORGANIC_FONT_OPTIONS.map(opt => {
+                              const active = organic.fontStyle === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  aria-pressed={active}
+                                  onClick={() => updateOrganic({ fontStyle: opt.id })}
+                                  className={`w-full rounded-xl px-3 py-2 border text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                                    active
+                                      ? 'border-white bg-white/[0.09] text-white'
+                                      : 'border-white/[0.08] bg-[#07070b] text-[#a8a8b5] hover:border-white/25'
+                                  }`}
+                                >
+                                  <span className="text-xs font-semibold">{opt.label}</span>
+                                  <span className="text-[10px] text-[#8a8a96] truncate">
+                                    {opt.sample}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className={labelCls}>Corner geometry</div>
+                          <div className="space-y-1.5">
+                            {ORGANIC_CORNER_OPTIONS.map(opt => {
+                              const active = organic.cornerStyle === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  aria-pressed={active}
+                                  onClick={() => updateOrganic({ cornerStyle: opt.id })}
+                                  className={`w-full rounded-xl px-3 py-2 border text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                                    active
+                                      ? 'border-white bg-white/[0.09] text-white'
+                                      : 'border-white/[0.08] bg-[#07070b] text-[#a8a8b5] hover:border-white/25'
+                                  }`}
+                                >
+                                  <span className="text-xs font-semibold">{opt.label}</span>
+                                  <span
+                                    className="w-5 h-3.5 border border-current opacity-60 shrink-0"
+                                    style={{ borderRadius: opt.itemRadius }}
+                                    aria-hidden="true"
+                                  />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Texture Toggle */}
+                      <label className="inline-flex items-center gap-2.5 text-xs text-[#dfdfe8] cursor-pointer pt-1">
+                        <input
+                          type="checkbox"
+                          checked={organic.texture}
+                          onChange={e => updateOrganic({ texture: e.target.checked })}
+                          className="w-4 h-4 accent-[#ff1717] rounded cursor-pointer"
+                        />
+                        <span>Subtle linen &amp; plaster paper grain texture</span>
+                      </label>
+                    </div>
+                  );
+                })()}
 
                 {/* Paid Top Banner Image with Opacity & Crop */}
                 <BioBannerControls
@@ -1751,9 +1987,9 @@ export default function UserPageStudio({
                     <label className={labelCls}>Profile picture</label>
                     <div className="flex flex-col sm:flex-row sm:items-center gap-3.5">
                       <div className="w-14 h-14 rounded-full bg-[#161620] border border-white/[0.12] overflow-hidden flex items-center justify-center shrink-0">
-                        {bio.avatarUrl ? (
+                        {bio.avatarUrl.trim() ? (
                           <img
-                            src={bio.avatarUrl}
+                            src={bio.avatarUrl.trim()}
                             alt={bio.displayName || 'Profile picture'}
                             className="w-full h-full object-cover"
                           />

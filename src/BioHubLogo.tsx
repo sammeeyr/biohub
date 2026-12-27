@@ -40,10 +40,10 @@ export function BioHubIcon({
   const goldGradId = `lk-gold-${uid}`;
   const darkGradId = `lk-dark-${uid}`;
 
-  if (customLogoUrl && !forceDefault) {
+  if (customLogoUrl?.trim() && !forceDefault) {
     return (
       <img
-        src={customLogoUrl}
+        src={customLogoUrl.trim()}
         alt="Brand logo"
         className={`${className} object-contain shrink-0`}
         referrerPolicy="no-referrer"
@@ -183,11 +183,11 @@ export function BioHubWordmark({
     }
   }[size];
 
-  if (customLogoUrl && !forceDefault) {
+  if (customLogoUrl?.trim() && !forceDefault) {
     return (
       <span className={`inline-flex items-center select-none whitespace-nowrap shrink-0 ${className}`}>
         <img
-          src={customLogoUrl}
+          src={customLogoUrl.trim()}
           alt="Brand logo"
           referrerPolicy="no-referrer"
           className={`${config.imgH} w-auto object-contain shrink-0`}

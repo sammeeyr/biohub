@@ -1414,11 +1414,13 @@ export default function BlockRenderer({
             >
               <X className="w-5 h-5" />
             </button>
-            <img
-              src={lightbox.url}
-              alt={lightbox.caption || 'Gallery preview'}
-              className="w-full max-h-[80vh] object-contain rounded-2xl border border-white/15 bg-[#060608]"
-            />
+            {lightbox.url?.trim() ? (
+              <img
+                src={lightbox.url.trim()}
+                alt={lightbox.caption || 'Gallery preview'}
+                className="w-full max-h-[80vh] object-contain rounded-2xl border border-white/15 bg-[#060608]"
+              />
+            ) : null}
             {lightbox.caption && (
               <p className="text-center text-sm text-[#d4d4dc]">{lightbox.caption}</p>
             )}

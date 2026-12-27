@@ -683,12 +683,14 @@ export default function WebsiteView({
                 aria-hidden="true"
                 className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-[46%] w-[82%] h-[82%] rounded-full bg-[#e6e3da]"
               />
-              <img
-                src={config.posterUrl}
-                alt={brandName}
-                referrerPolicy="no-referrer"
-                className="relative z-10 w-full h-full object-cover object-top"
-              />
+              {config.posterUrl?.trim() ? (
+                <img
+                  src={config.posterUrl.trim()}
+                  alt={brandName}
+                  referrerPolicy="no-referrer"
+                  className="relative z-10 w-full h-full object-cover object-top"
+                />
+              ) : null}
             </div>
           </div>
         </div>
@@ -817,12 +819,14 @@ export default function WebsiteView({
                           : 'aspect-[16/10]'
                       }`}
                     >
-                      <img
-                        src={project.image}
-                        alt={project.imageAlt}
-                        loading="lazy"
-                        className="w-full h-full object-cover object-top transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
-                      />
+                      {project.image?.trim() ? (
+                        <img
+                          src={project.image.trim()}
+                          alt={project.imageAlt}
+                          loading="lazy"
+                          className="w-full h-full object-cover object-top transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
+                        />
+                      ) : null}
                     </div>
                   </a>
 

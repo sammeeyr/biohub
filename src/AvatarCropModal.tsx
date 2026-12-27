@@ -365,19 +365,20 @@ export default function AvatarCropModal({
               dragging ? 'cursor-grabbing' : 'cursor-grab'
             }`}
           >
-            <img
-              src={source}
-              alt="Crop preview"
-              crossOrigin={/^https?:\/\//i.test(source) ? 'anonymous' : undefined}
-              draggable={false}
-              onLoad={handleImageLoad}
-              onError={() =>
-                setErrorMsg(
-                  'Could not load image for cropping. If using a URL, upload the file directly from your device.'
-                )
-              }
-              style={{
-                position: 'absolute',
+            {source?.trim() ? (
+              <img
+                src={source.trim()}
+                alt="Crop preview"
+                crossOrigin={/^https?:\/\//i.test(source.trim()) ? 'anonymous' : undefined}
+                draggable={false}
+                onLoad={handleImageLoad}
+                onError={() =>
+                  setErrorMsg(
+                    'Could not load image for cropping. If using a URL, upload the file directly from your device.'
+                  )
+                }
+                style={{
+                  position: 'absolute',
                 left: '50%',
                 top: '50%',
                 width: naturalSize.w * baseScale * zoom,
@@ -385,8 +386,9 @@ export default function AvatarCropModal({
                 maxWidth: 'none',
                 transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px)) rotate(${rotation}deg)`,
                 transformOrigin: 'center center'
-              }}
-            />
+                }}
+              />
+            ) : null}
 
             {/* Circular cutout mask */}
             <div

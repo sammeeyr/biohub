@@ -6,6 +6,7 @@
 import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { DEFAULT_BIO_BANNER, DEFAULT_SITE_CONFIG, SiteConfig, normalizeBioBanner } from './siteConfig';
+import { DEFAULT_ORGANIC_THEME, normalizeBioOrganicTheme } from './bioTemplates';
 
 export const PUBLIC_HANDLE_DOMAIN = 'lynk.com';
 export const HANDLE_PATTERN = /^[a-z0-9][a-z0-9_-]{2,29}$/;
@@ -196,6 +197,7 @@ export function mergeUserBio(raw: Partial<SiteConfig['bio']> | undefined, fallba
     ...base,
     ...raw,
     banner: normalizeBioBanner(raw.banner),
+    organicTheme: raw.organicTheme ? normalizeBioOrganicTheme(raw.organicTheme) : { ...DEFAULT_ORGANIC_THEME },
     socials: {
       ...base.socials,
       ...(raw.socials || {})
@@ -226,6 +228,7 @@ export function sanitizeBioForPage(bio: SiteConfig['bio']): SiteConfig['bio'] {
       return raw.slice(0, 2000);
     })(),
     banner: normalizeBioBanner(bio.banner),
+    ...(bio.organicTheme ? { organicTheme: normalizeBioOrganicTheme(bio.organicTheme) } : {}),
     whatsappLabel: (bio.whatsappLabel || 'Chat on WhatsApp').trim().slice(0, 60),
     whatsappUrl: (bio.whatsappUrl || '').trim().slice(0, 500),
     socials: {
