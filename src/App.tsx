@@ -35,6 +35,7 @@ import BlockRenderer from './BlockRenderer';
 import BioCardRenderer from './BioCardRenderer';
 import PublicUserPage from './PublicUserPage';
 import UserPageStudio from './UserPageStudio';
+import BookingExperience from './BookingExperience';
 import { parseHandleFromPathname } from './handleUtils';
 import LynkSalesPage from './LynkSalesPage';
 import CheckoutModal, { CheckoutItemPayload } from './CheckoutModal';
@@ -149,24 +150,143 @@ function GitHubIcon({ className = 'w-5 h-5' }: { className?: string }) {
   );
 }
 
-export default function App() {
-  // Active view: 'bio' (Links), 'main' (Masterkit), or 'website' (Website)
-  const [activeView, setActiveView] = useState<TabKey>('bio');
+type ResolvedRoute =
+  | { kind: 'sales'; hash?: string }
+  | { kind: 'auth'; mode: AuthMode }
+  | { kind: 'my-page' }
+  | { kind: 'admin' }
+  | { kind: 'superadmin' }
+  | { kind: 'booking' }
+  | { kind: 'owner'; tab: TabKey }
+  | { kind: 'handle'; handle: string };
 
-  // Hidden Auth View state (null = hidden; opened via contextual button links or #login/#signup/#reset/#account)
-  const [authView, setAuthView] = useState<AuthMode | null>(null);
+const SALES_SECTION_HASHES = new Set([
+  '#home',
+  '#sales',
+  '#pricing',
+  '#why-lynk',
+  '#how-it-works',
+  '#features',
+  '#storefront',
+  '#faq'
+]);
+
+function resolveAppRoute(pathname: string, hash: string): ResolvedRoute {
+  const cleanPath = (pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
+  const cleanHash = (hash || '').toLowerCase();
+
+  // Explicit hash routes take priority when present (backward compatible with #links)
+  if (cleanHash === '#superadmin' || cleanHash === '#saas-admin') return { kind: 'superadmin' };
+  if (cleanHash === '#admin') return { kind: 'admin' };
+  if (
+    cleanHash === '#dashboard' ||
+    cleanHash === '#back-office' ||
+    cleanHash === '#backoffice' ||
+    cleanHash === '#my-page' ||
+    cleanHash === '#mypage' ||
+    cleanHash === '#account'
+  ) {
+    return { kind: 'my-page' };
+  }
+  if (cleanHash === '#login' || cleanHash === '#signin') return { kind: 'auth', mode: 'login' };
+  if (cleanHash === '#signup' || cleanHash === '#register') return { kind: 'auth', mode: 'signup' };
+  if (cleanHash === '#reset') return { kind: 'auth', mode: 'reset' };
+  if (cleanHash === '#bio' || cleanHash === '#links' || cleanHash === '#demo') {
+    return { kind: 'owner', tab: 'bio' };
+  }
+  if (cleanHash === '#offers' || cleanHash === '#main') return { kind: 'owner', tab: 'main' };
+  if (cleanHash === '#website' || cleanHash === '#store') return { kind: 'owner', tab: 'website' };
+  if (cleanHash === '#booking' || cleanHash === '#book' || cleanHash === '#bookings') {
+    return { kind: 'booking' };
+  }
+  if (cleanPath === '/' && SALES_SECTION_HASHES.has(cleanHash)) {
+    return { kind: 'sales', hash: cleanHash };
+  }
+
+  // Clean pathname routes
+  switch (cleanPath) {
+    case '/superadmin':
+    case '/saas-admin':
+      return { kind: 'superadmin' };
+    case '/admin':
+      return { kind: 'admin' };
+    case '/account':
+    case '/dashboard':
+    case '/back-office':
+    case '/backoffice':
+    case '/my-page':
+    case '/mypage':
+      return { kind: 'my-page' };
+    case '/login':
+    case '/signin':
+      return { kind: 'auth', mode: 'login' };
+    case '/signup':
+    case '/register':
+      return { kind: 'auth', mode: 'signup' };
+    case '/reset':
+      return { kind: 'auth', mode: 'reset' };
+    case '/profile':
+    case '/owner':
+    case '/bio':
+    case '/links':
+      return { kind: 'owner', tab: 'bio' };
+    case '/offers':
+      return { kind: 'owner', tab: 'main' };
+    case '/website':
+    case '/store':
+    case '/storefront':
+      return { kind: 'owner', tab: 'website' };
+    case '/book':
+    case '/booking':
+    case '/bookings':
+      return { kind: 'booking' };
+    case '/':
+    case '/home':
+    case '/sales':
+    case '/pricing':
+    case '/why-lynk':
+    case '/features':
+    case '/how-it-works':
+    case '/faq':
+      return { kind: 'sales', hash: cleanHash || undefined };
+    default: {
+      const handle = parseHandleFromPathname(pathname);
+      if (handle) return { kind: 'handle', handle };
+      return { kind: 'sales' };
+    }
+  }
+}
+
+export default function App() {
+  const initialRoute = useRef<ResolvedRoute>(
+    typeof window !== 'undefined'
+      ? resolveAppRoute(window.location.pathname, window.location.hash)
+      : { kind: 'sales' }
+  ).current;
+
+  // Owner profile view: 'bio' (Links), 'main' (Offers), or 'website' (Website/Storefront)
+  const [activeView, setActiveView] = useState<TabKey>(
+    initialRoute.kind === 'owner' ? initialRoute.tab : 'bio'
+  );
+
+  // Auth View state (null = hidden; opened via /login, /signup, /reset)
+  const [authView, setAuthView] = useState<AuthMode | null>(
+    initialRoute.kind === 'auth' ? initialRoute.mode : null
+  );
   const [claimedHandle, setClaimedHandle] = useState<string>('');
-  // Hidden Admin Panel state (opened via #admin/#dashboard or Account view when signed in as verified admin)
-  const [adminOpen, setAdminOpen] = useState(false);
-  // Separate Super Admin Control Panel state (opened strictly via #superadmin or verified admin tools)
-  const [superAdminOpen, setSuperAdminOpen] = useState(false);
-  // Standalone LynK Sales Page state (opened via #sales/#pricing or "Why LynK" links)
-  const [salesOpen, setSalesOpen] = useState(false);
-  // Self-service personalized page & unique handle studio (#my-page)
-  const [myPageOpen, setMyPageOpen] = useState(false);
+  // Admin Panel state (/admin)
+  const [adminOpen, setAdminOpen] = useState(initialRoute.kind === 'admin');
+  // Super Admin Control Panel state (/superadmin)
+  const [superAdminOpen, setSuperAdminOpen] = useState(initialRoute.kind === 'superadmin');
+  // LynK Sales Page is the default home page at / (uses zero live owner data)
+  const [salesOpen, setSalesOpen] = useState<boolean>(initialRoute.kind === 'sales');
+  // Self-service Back Office studio (/back-office, /dashboard, /account, /my-page)
+  const [myPageOpen, setMyPageOpen] = useState<boolean>(initialRoute.kind === 'my-page');
+  // Interactive Fresha-style booking system showcase (/booking, /book)
+  const [bookingOpen, setBookingOpen] = useState<boolean>(initialRoute.kind === 'booking');
   // Public personalized handle route (`/:username` or `/@username`)
-  const [routeHandle, setRouteHandle] = useState<string | null>(() =>
-    typeof window !== 'undefined' ? parseHandleFromPathname(window.location.pathname) : null
+  const [routeHandle, setRouteHandle] = useState<string | null>(
+    initialRoute.kind === 'handle' ? initialRoute.handle : null
   );
   const [user, setUser] = useState<User | null>(null);
   const [, setUserVersion] = useState(0);
@@ -185,6 +305,7 @@ export default function App() {
     !superAdminOpen &&
     !salesOpen &&
     !myPageOpen &&
+    !bookingOpen &&
     !routeHandle &&
     (activeView === 'website' || activeView === 'main');
   const activeBrandLogoUrl = isCustomBrandScope ? config.branding?.customLogoUrl || '' : '';
@@ -217,184 +338,97 @@ export default function App() {
     return unsubscribe;
   }, []);
 
+  const applyRoute = (route: ResolvedRoute) => {
+    setRouteHandle(route.kind === 'handle' ? route.handle : null);
+    setSuperAdminOpen(route.kind === 'superadmin');
+    setAdminOpen(route.kind === 'admin');
+    setMyPageOpen(route.kind === 'my-page');
+    setSalesOpen(route.kind === 'sales');
+    setBookingOpen(route.kind === 'booking');
+    setAuthView(route.kind === 'auth' ? route.mode : null);
+    if (route.kind === 'owner') {
+      setActiveView(route.tab);
+    }
+  };
+
+  const pushRouteUrl = (targetUrl: string) => {
+    if (typeof window === 'undefined') return;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (currentUrl !== targetUrl) {
+      window.history.pushState(null, '', targetUrl);
+    }
+  };
+
   useEffect(() => {
-    const syncFromHash = () => {
-      const hash = window.location.hash.toLowerCase();
-      if (hash === '#superadmin' || hash === '#saas-admin') {
-        setAuthView(null);
-        setAdminOpen(false);
-        setSalesOpen(false);
-        setSuperAdminOpen(true);
-      } else if (hash === '#admin') {
-        setAuthView(null);
-        setSalesOpen(false);
-        setSuperAdminOpen(false);
-        setMyPageOpen(false);
-        setAdminOpen(true);
-      } else if (
-        hash === '#dashboard' ||
-        hash === '#back-office' ||
-        hash === '#backoffice' ||
-        hash === '#my-page' ||
-        hash === '#mypage'
-      ) {
-        setAuthView(null);
-        setAdminOpen(false);
-        setSuperAdminOpen(false);
-        setSalesOpen(false);
-        setMyPageOpen(true);
-      } else if (hash === '#sales' || hash === '#pricing' || hash === '#why-lynk') {
-        setAuthView(null);
-        setAdminOpen(false);
-        setSuperAdminOpen(false);
-        setMyPageOpen(false);
-        setSalesOpen(true);
-      } else if (hash === '#login' || hash === '#account') {
-        setAdminOpen(false);
-        setSuperAdminOpen(false);
-        setSalesOpen(false);
-        setMyPageOpen(false);
-        setAuthView('login');
-      } else if (hash === '#signup') {
-        setAdminOpen(false);
-        setSuperAdminOpen(false);
-        setSalesOpen(false);
-        setMyPageOpen(false);
-        setAuthView('signup');
-      } else if (hash === '#reset') {
-        setAdminOpen(false);
-        setSuperAdminOpen(false);
-        setSalesOpen(false);
-        setMyPageOpen(false);
-        setAuthView('reset');
-      }
+    const syncFromLocation = () => {
+      applyRoute(resolveAppRoute(window.location.pathname, window.location.hash));
     };
-    const syncFromPath = () => {
-      setRouteHandle(parseHandleFromPathname(window.location.pathname));
-    };
-    syncFromHash();
-    syncFromPath();
-    window.addEventListener('hashchange', syncFromHash);
-    window.addEventListener('popstate', syncFromPath);
+    window.addEventListener('hashchange', syncFromLocation);
+    window.addEventListener('popstate', syncFromLocation);
     return () => {
-      window.removeEventListener('hashchange', syncFromHash);
-      window.removeEventListener('popstate', syncFromPath);
+      window.removeEventListener('hashchange', syncFromLocation);
+      window.removeEventListener('popstate', syncFromLocation);
     };
   }, []);
 
   const openAuth = (mode: AuthMode = 'login') => {
-    setAdminOpen(false);
-    setSuperAdminOpen(false);
-    setSalesOpen(false);
-    setMyPageOpen(false);
-    setAuthView(mode);
-    if (window.location.hash !== `#${mode}`) {
-      window.history.replaceState(null, '', `#${mode}`);
-    }
+    applyRoute({ kind: 'auth', mode });
+    pushRouteUrl(`/${mode}`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openMyPage = () => {
-    setAuthView(null);
-    setAdminOpen(false);
-    setSuperAdminOpen(false);
-    setSalesOpen(false);
-    setMyPageOpen(true);
-    if (window.location.hash !== '#my-page') {
-      window.history.replaceState(null, '', '#my-page');
-    }
+    applyRoute({ kind: 'my-page' });
+    pushRouteUrl('/back-office');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const navigateToHandle = (handle: string) => {
-    setAuthView(null);
-    setAdminOpen(false);
-    setSuperAdminOpen(false);
-    setSalesOpen(false);
-    setMyPageOpen(false);
-    window.history.pushState(null, '', `/${handle}`);
-    setRouteHandle(handle);
+    applyRoute({ kind: 'handle', handle });
+    pushRouteUrl(`/${handle}`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const navigateToRoot = () => {
-    setAuthView(null);
-    setAdminOpen(false);
-    setSuperAdminOpen(false);
-    setSalesOpen(false);
-    setMyPageOpen(false);
-    window.history.pushState(null, '', '/');
-    setRouteHandle(null);
+    applyRoute({ kind: 'sales' });
+    pushRouteUrl('/');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openAdmin = () => {
-    setAuthView(null);
-    setSuperAdminOpen(false);
-    setSalesOpen(false);
-    setMyPageOpen(false);
-    setAdminOpen(true);
-    if (window.location.hash !== '#admin') {
-      window.history.replaceState(null, '', '#admin');
-    }
+    applyRoute({ kind: 'admin' });
+    pushRouteUrl('/admin');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openSuperAdmin = () => {
-    setAuthView(null);
-    setAdminOpen(false);
-    setSalesOpen(false);
-    setMyPageOpen(false);
-    setSuperAdminOpen(true);
-    if (window.location.hash !== '#superadmin') {
-      window.history.replaceState(null, '', '#superadmin');
-    }
+    applyRoute({ kind: 'superadmin' });
+    pushRouteUrl('/superadmin');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openSales = () => {
-    setAuthView(null);
-    setAdminOpen(false);
-    setSuperAdminOpen(false);
-    setMyPageOpen(false);
-    setSalesOpen(true);
-    if (window.location.hash !== '#sales') {
-      window.history.replaceState(null, '', '#sales');
-    }
+    applyRoute({ kind: 'sales' });
+    pushRouteUrl('/');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const closeOverlay = () => {
-    setAuthView(null);
-    setAdminOpen(false);
-    setSuperAdminOpen(false);
-    setSalesOpen(false);
-    setMyPageOpen(false);
-    if (
-      [
-        '#login',
-        '#signup',
-        '#reset',
-        '#account',
-        '#my-page',
-        '#mypage',
-        '#back-office',
-        '#backoffice',
-        '#admin',
-        '#superadmin',
-        '#saas-admin',
-        '#dashboard',
-        '#sales',
-        '#pricing',
-        '#why-lynk'
-      ].includes(window.location.hash.toLowerCase())
-    ) {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    }
+  const openBookingDemo = () => {
+    applyRoute({ kind: 'booking' });
+    pushRouteUrl('/booking');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const closeAuth = closeOverlay;
+  const openTabView = (tab: TabKey) => {
+    const resolved = config.tabs[tab] ? tab : enabledTabs[0] ?? 'bio';
+    const nextPath = resolved === 'bio' ? '/profile' : resolved === 'main' ? '/offers' : '/website';
+    applyRoute({ kind: 'owner', tab: resolved });
+    pushRouteUrl(nextPath);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const closeOverlay = navigateToRoot;
+  const closeAuth = navigateToRoot;
 
   // Security Score Calculator State (10 items)
   const [ticked, setTicked] = useState<Record<number, boolean>>({});
@@ -456,8 +490,7 @@ export default function App() {
 
   const navigateToMainSection = (sectionId?: string) => {
     if (!config.tabs.main) return;
-    closeOverlay();
-    setActiveView('main');
+    openTabView('main');
     if (sectionId) {
       setTimeout(() => {
         const el = document.getElementById(sectionId);
@@ -549,8 +582,7 @@ export default function App() {
     if (item.targetType === 'tab') {
       const target = item.targetValue as TabKey;
       if (['bio', 'main', 'website'].includes(target) && config.tabs[target]) {
-        closeOverlay();
-        setActiveView(target);
+        openTabView(target);
       }
       return;
     }
@@ -563,7 +595,8 @@ export default function App() {
     .filter(Boolean);
 
   const activeTabIndex = Math.max(0, enabledTabs.indexOf(activeView));
-  const overlayActive = authView !== null || adminOpen || superAdminOpen || salesOpen || myPageOpen;
+  const overlayActive =
+    authView !== null || adminOpen || superAdminOpen || salesOpen || myPageOpen || bookingOpen;
 
   const sharedSocialIcons = {
     tiktok: <TikTokIcon className="w-4 h-4" />,
@@ -597,10 +630,7 @@ export default function App() {
               claimedHandle={claimedHandle}
               onOpenMyPage={openMyPage}
               onBack={closeOverlay}
-              onNavigateTab={tab => {
-                closeOverlay();
-                setActiveView(config.tabs[tab] ? tab : enabledTabs[0] ?? 'bio');
-              }}
+              onNavigateTab={tab => openTabView(tab)}
             />
           </div>
           <OfflineIndicator />
@@ -702,27 +732,37 @@ export default function App() {
     );
   }
 
+  if (bookingOpen) {
+    return (
+      <BrandLogoProvider customLogoUrl="">
+        <BookingExperience onBack={navigateToRoot} />
+        <OfflineIndicator />
+      </BrandLogoProvider>
+    );
+  }
+
   if (salesOpen) {
     return (
       <BrandLogoProvider customLogoUrl="">
         <LynkSalesPage
-          config={config}
           isSignedIn={Boolean(user)}
           isPaidUser={isPaidUser}
-          enabledTabs={enabledTabs}
+          isAdmin={isAdmin}
           onClaimHandle={handle => {
             setClaimedHandle(handle);
-            openAuth(user ? 'login' : 'signup');
+            if (user && !handle) {
+              openMyPage();
+            } else {
+              openAuth(user ? 'login' : 'signup');
+            }
           }}
           onOpenAuth={mode => {
             setClaimedHandle('');
             openAuth(mode);
           }}
-          onNavigateTab={tab => {
-            closeOverlay();
-            setActiveView(config.tabs[tab] ? tab : enabledTabs[0] ?? 'bio');
-          }}
-          onBack={closeOverlay}
+          onOpenBackOffice={openMyPage}
+          onOpenBookingDemo={openBookingDemo}
+          onOpenAdmin={isAdmin ? openAdmin : undefined}
         />
         <OfflineIndicator />
       </BrandLogoProvider>
@@ -762,11 +802,8 @@ export default function App() {
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <button
             type="button"
-            className="flex items-center cursor-pointer focus:outline-none active:scale-95 transition-transform"
-            onClick={() => {
-              closeOverlay();
-              setActiveView(enabledTabs[0] ?? 'bio');
-            }}
+            className="flex items-center cursor-pointer focus-visible:outline-2 focus-visible:outline-[#ff4d4d] focus-visible:outline-offset-4 rounded-lg active:scale-95 transition-transform"
+            onClick={openSales}
             aria-label="LynK home"
           >
             <BioHubWordmark size="sm" withIcon forceDefault={!isCustomBrandScope} />
@@ -799,10 +836,7 @@ export default function App() {
                 <button
                   key={tabKey}
                   type="button"
-                  onClick={() => {
-                    closeOverlay();
-                    setActiveView(tabKey);
-                  }}
+                  onClick={() => openTabView(tabKey)}
                   aria-current={!overlayActive && activeView === tabKey ? 'page' : undefined}
                   className={`relative z-10 py-1.5 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                     !overlayActive && activeView === tabKey
@@ -846,10 +880,7 @@ export default function App() {
             onOpenAdmin={openAdmin}
             onOpenSuperAdmin={openSuperAdmin}
             onBack={closeAuth}
-            onNavigateTab={tab => {
-              closeOverlay();
-              setActiveView(config.tabs[tab] ? tab : enabledTabs[0] ?? 'bio');
-            }}
+            onNavigateTab={tab => openTabView(tab)}
           />
         ) : activeView === 'bio' ? (
           /* =======================================================
@@ -1485,10 +1516,7 @@ export default function App() {
             config={config.website}
             offersLabel={config.masterkit.tabLabel?.trim() || 'Offers'}
             enabledTabs={enabledTabs}
-            onSelectTab={tab => {
-              closeOverlay();
-              setActiveView(tab);
-            }}
+            onSelectTab={tab => openTabView(tab)}
             onSelectProduct={item => setCheckoutItem(item)}
             extraBlocks={
               websiteBlocks.length > 0 ? (
@@ -1509,10 +1537,7 @@ export default function App() {
             footerConfig={config.footer}
             offersLabel={config.masterkit.tabLabel?.trim() || 'Offers'}
             enabledTabs={enabledTabs}
-            onSelectTab={tab => {
-              closeOverlay();
-              setActiveView(tab);
-            }}
+            onSelectTab={tab => openTabView(tab)}
             onOpenMasterkit={() => navigateToMainSection()}
             onOpenBooking={() => {
               setModalTitle('Book a 30-Min Strategy Call');

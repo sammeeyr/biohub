@@ -250,6 +250,8 @@ async function sendResendEmail(params: {
 
 const R2_ACCOUNT_ID_PATTERN = /^[a-zA-Z0-9_-]{8,64}$/;
 const R2_BUCKET_PATTERN = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
+const R2_ACCESS_KEY_PATTERN = /^[A-Za-z0-9]{32}$/;
+const R2_SECRET_KEY_PATTERN = /^[A-Za-z0-9+/=_-]{32,128}$/;
 const UPLOAD_KIND_FOLDERS: Record<string, { folder: string; maxBytes: number }> = {
   avatar: { folder: 'avatars', maxBytes: 2 * 1024 * 1024 },
   banner: { folder: 'banners', maxBytes: 5 * 1024 * 1024 },
@@ -265,19 +267,28 @@ interface R2Config {
   publicBaseUrl: string;
 }
 
+function cleanSecret(raw: string | undefined): string {
+  const trimmed = (raw || '').trim();
+  const unquoted = trimmed.replace(/^(['"])(.*)\1$/, '$2').trim();
+  return unquoted;
+}
+
 let cachedR2Client: { key: string; client: S3Client } | null = null;
 
 function getR2Config(): R2Config | null {
-  const accountId = (process.env.R2_ACCOUNT_ID || '').trim();
-  const accessKeyId = (process.env.R2_ACCESS_KEY_ID || '').trim();
-  const secretAccessKey = (process.env.R2_SECRET_ACCESS_KEY || '').trim();
-  const bucketName = (process.env.R2_BUCKET_NAME || '').trim();
-  const publicBaseUrl = (process.env.R2_PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
+  const accountId = cleanSecret(process.env.R2_ACCOUNT_ID);
+  const accessKeyId = cleanSecret(process.env.R2_ACCESS_KEY_ID);
+  const secretAccessKey = cleanSecret(process.env.R2_SECRET_ACCESS_KEY);
+  const bucketName = cleanSecret(process.env.R2_BUCKET_NAME);
+  const publicBaseUrl = cleanSecret(process.env.R2_PUBLIC_BASE_URL).replace(/\/+$/, '');
 
   if (!accountId || !accessKeyId || !secretAccessKey || !bucketName || !publicBaseUrl) {
     return null;
   }
   if (!R2_ACCOUNT_ID_PATTERN.test(accountId) || !R2_BUCKET_PATTERN.test(bucketName)) {
+    return null;
+  }
+  if (!R2_ACCESS_KEY_PATTERN.test(accessKeyId) || !R2_SECRET_KEY_PATTERN.test(secretAccessKey)) {
     return null;
   }
   try {

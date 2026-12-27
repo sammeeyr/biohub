@@ -349,12 +349,95 @@
         },
         "published": { "type": "boolean" },
         "storeEnabled": { "type": "boolean", "description": "Whether the creator's personal Storefront tab is visible on /:username." },
+        "bookingEnabled": { "type": "boolean", "description": "Whether the creator's Fresha-style Booking tab is visible on /:username." },
         "storeTitle": { "type": "string", "minLength": 0, "maxLength": 100 },
         "storeSubtitle": { "type": "string", "minLength": 0, "maxLength": 200 },
         "bio": { "type": "object", "description": "Personalized bio profile, templateId, optional paid top banner (imageUrl, opacity, cropX, cropY, zoom, height), socials, links (up to 12), featured card, and showcase." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerUid", "handle", "published", "bio", "updatedAt"]
+    },
+    "BookingProfile": {
+      "title": "Booking Venue Profile",
+      "description": "Public venue settings for a creator's Fresha-style booking storefront (`settings/booking`).",
+      "type": "object",
+      "properties": {
+        "venueName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "tagline": { "type": "string", "minLength": 0, "maxLength": 220 },
+        "address": { "type": "string", "minLength": 0, "maxLength": 220 },
+        "city": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "currency": { "type": "string", "enum": ["USD", "NGN", "ZAR", "GHS", "KES", "GBP", "EUR"] },
+        "rating": { "type": "number" },
+        "reviewCount": { "type": "number" },
+        "policy": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "depositNote": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "galleryUrls": { "type": "array", "description": "Up to 6 venue gallery image URLs." },
+        "hours": { "type": "array", "description": "7-day opening hours list ({ day, open, close, closed })." },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["venueName", "tagline", "address", "city", "phone", "currency", "rating", "reviewCount", "policy", "depositNote", "galleryUrls", "hours", "updatedAt", "updatedBy"]
+    },
+    "BookingService": {
+      "title": "Booking Service",
+      "description": "Individual bookable service or package inside a creator's booking menu.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 320 },
+        "durationMinutes": { "type": "number" },
+        "price": { "type": "number" },
+        "featured": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "name", "category", "description", "durationMinutes", "price", "featured", "active", "updatedAt", "updatedBy"]
+    },
+    "BookingStaffMember": {
+      "title": "Booking Staff Member",
+      "description": "Team specialist selectable during appointment booking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "avatarUrl": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "rating": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "name", "role", "avatarUrl", "rating", "active", "updatedAt", "updatedBy"]
+    },
+    "Appointment": {
+      "title": "Appointment Booking",
+      "description": "Customer appointment created via the Fresha-style booking flow (PII isolated to owner & verified admins).",
+      "type": "object",
+      "properties": {
+        "bookingRef": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "customerEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160, "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" },
+        "customerPhone": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "serviceNames": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "serviceIds": { "type": "array", "description": "Up to 10 selected service IDs." },
+        "staffId": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "staffName": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "timeSlot": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "durationMinutes": { "type": "number" },
+        "totalPrice": { "type": "number" },
+        "currency": { "type": "string", "enum": ["USD", "NGN", "ZAR", "GHS", "KES", "GBP", "EUR"] },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "completed", "cancelled"] },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "adminNotes": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingRef", "customerName", "customerEmail", "customerPhone", "serviceNames", "serviceIds", "staffId", "staffName", "date", "timeSlot", "durationMinutes", "totalPrice", "currency", "status", "notes", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -376,7 +459,19 @@
     },
     "/userPages/{userId}/settings/{docId}": {
       "schema": { "$ref": "#/entities/PaymentSettings" },
-      "description": "Per-user public checkout settings (`payments` doc, no secrets); publicly readable, writable strictly by owning user or verified admin."
+      "description": "Per-user public settings (`payments` or `booking` docs, no secrets); publicly readable, writable strictly by owning user or verified admin."
+    },
+    "/userPages/{userId}/bookingServices/{serviceId}": {
+      "schema": { "$ref": "#/entities/BookingService" },
+      "description": "Per-user bookable services catalog; publicly readable, full CRUD strictly by owning user or verified admin."
+    },
+    "/userPages/{userId}/bookingStaff/{staffId}": {
+      "schema": { "$ref": "#/entities/BookingStaffMember" },
+      "description": "Per-user bookable team roster; publicly readable, full CRUD strictly by owning user or verified admin."
+    },
+    "/userPages/{userId}/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Per-user customer appointments; publicly creatable (locked to pending status), readable/updatable/deletable strictly by owning user or verified admin."
     },
     "/storefrontProducts/{productId}": {
       "schema": { "$ref": "#/entities/StorefrontProduct" },

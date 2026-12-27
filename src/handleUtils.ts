@@ -21,6 +21,15 @@ export const RESERVED_HANDLES = new Set<string>([
   'sales',
   'pricing',
   'why-lynk',
+  'home',
+  'features',
+  'how-it-works',
+  'faq',
+  'owner',
+  'bio',
+  'links',
+  'offers',
+  'website',
   'login',
   'signin',
   'signup',
@@ -42,6 +51,9 @@ export const RESERVED_HANDLES = new Set<string>([
   'orders',
   'checkout',
   'cart',
+  'book',
+  'booking',
+  'bookings',
   'help',
   'support',
   'terms',
@@ -69,6 +81,7 @@ export interface UserPageRecord {
   handle: string;
   published: boolean;
   storeEnabled?: boolean;
+  bookingEnabled?: boolean;
   storeTitle?: string;
   storeSubtitle?: string;
   bio: SiteConfig['bio'];
@@ -282,6 +295,7 @@ export async function saveUserPageWithHandle(params: {
   previousHandle: string;
   published: boolean;
   storeEnabled?: boolean;
+  bookingEnabled?: boolean;
   storeTitle?: string;
   storeSubtitle?: string;
   bio: SiteConfig['bio'];
@@ -326,6 +340,7 @@ export async function saveUserPageWithHandle(params: {
     handle: cleanHandle,
     published: Boolean(params.published),
     storeEnabled: Boolean(params.storeEnabled),
+    bookingEnabled: Boolean(params.bookingEnabled),
     storeTitle: (params.storeTitle || 'Shop').trim().slice(0, 100),
     storeSubtitle: (params.storeSubtitle || '').trim().slice(0, 200),
     bio: cleanBio,

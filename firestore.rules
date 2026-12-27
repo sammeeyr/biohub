@@ -61,13 +61,14 @@ service cloud.firestore {
 
     function isValidUserPage(data, userId) {
       return data.keys().hasAll(['ownerUid', 'handle', 'published', 'bio', 'updatedAt']) &&
-        data.keys().hasOnly(['ownerUid', 'handle', 'published', 'storeEnabled', 'storeTitle', 'storeSubtitle', 'bio', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerUid', 'handle', 'published', 'storeEnabled', 'bookingEnabled', 'storeTitle', 'storeSubtitle', 'bio', 'updatedAt']) &&
         data.ownerUid is string &&
         isValidId(data.ownerUid) &&
         data.ownerUid == userId &&
         isValidHandle(data.handle) &&
         data.published is bool &&
         (!('storeEnabled' in data) || data.storeEnabled is bool) &&
+        (!('bookingEnabled' in data) || data.bookingEnabled is bool) &&
         (!('storeTitle' in data) || (data.storeTitle is string && data.storeTitle.size() <= 100)) &&
         (!('storeSubtitle' in data) || (data.storeSubtitle is string && data.storeSubtitle.size() <= 200)) &&
         data.bio is map &&
@@ -259,6 +260,83 @@ service cloud.firestore {
         data.updatedBy == request.auth.uid;
     }
 
+    function isValidBookingProfile(data) {
+      return data.keys().hasAll(['venueName', 'tagline', 'address', 'city', 'phone', 'currency', 'rating', 'reviewCount', 'policy', 'depositNote', 'galleryUrls', 'hours', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['venueName', 'tagline', 'address', 'city', 'phone', 'currency', 'rating', 'reviewCount', 'policy', 'depositNote', 'galleryUrls', 'hours', 'updatedAt', 'updatedBy']) &&
+        data.venueName is string && data.venueName.size() >= 1 && data.venueName.size() <= 100 &&
+        data.tagline is string && data.tagline.size() <= 220 &&
+        data.address is string && data.address.size() <= 220 &&
+        data.city is string && data.city.size() <= 80 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.currency in ['USD', 'NGN', 'ZAR', 'GHS', 'KES', 'GBP', 'EUR'] &&
+        data.rating is number && data.rating >= 0 && data.rating <= 5 &&
+        data.reviewCount is number && data.reviewCount >= 0 && data.reviewCount <= 100000 &&
+        data.policy is string && data.policy.size() <= 400 &&
+        data.depositNote is string && data.depositNote.size() <= 240 &&
+        data.galleryUrls is list && data.galleryUrls.size() <= 6 &&
+        (data.galleryUrls.size() == 0 || (data.galleryUrls[0] is string && data.galleryUrls[0].size() <= 2000)) &&
+        data.hours is list && data.hours.size() <= 7 &&
+        data.updatedAt is timestamp &&
+        data.updatedBy is string &&
+        isValidId(data.updatedBy) &&
+        data.updatedBy == request.auth.uid;
+    }
+
+    function isValidBookingService(data, serviceId) {
+      return data.keys().hasAll(['id', 'name', 'category', 'description', 'durationMinutes', 'price', 'featured', 'active', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'name', 'category', 'description', 'durationMinutes', 'price', 'featured', 'active', 'updatedAt', 'updatedBy']) &&
+        data.id is string && isValidId(data.id) && data.id == serviceId && data.id.size() <= 64 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 50 &&
+        data.description is string && data.description.size() <= 320 &&
+        data.durationMinutes is number && data.durationMinutes >= 5 && data.durationMinutes <= 480 &&
+        data.price is number && data.price >= 0 && data.price <= 10000000 &&
+        data.featured is bool &&
+        data.active is bool &&
+        data.updatedAt is timestamp &&
+        data.updatedBy is string &&
+        isValidId(data.updatedBy) &&
+        data.updatedBy == request.auth.uid;
+    }
+
+    function isValidBookingStaff(data, staffId) {
+      return data.keys().hasAll(['id', 'name', 'role', 'avatarUrl', 'rating', 'active', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'name', 'role', 'avatarUrl', 'rating', 'active', 'updatedAt', 'updatedBy']) &&
+        data.id is string && isValidId(data.id) && data.id == staffId && data.id.size() <= 64 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.role is string && data.role.size() <= 80 &&
+        data.avatarUrl is string && data.avatarUrl.size() <= 2000 &&
+        data.rating is number && data.rating >= 0 && data.rating <= 5 &&
+        data.active is bool &&
+        data.updatedAt is timestamp &&
+        data.updatedBy is string &&
+        isValidId(data.updatedBy) &&
+        data.updatedBy == request.auth.uid;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['bookingRef', 'customerName', 'customerEmail', 'customerPhone', 'serviceNames', 'serviceIds', 'staffId', 'staffName', 'date', 'timeSlot', 'durationMinutes', 'totalPrice', 'currency', 'status', 'notes', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['bookingRef', 'customerName', 'customerEmail', 'customerPhone', 'serviceNames', 'serviceIds', 'staffId', 'staffName', 'date', 'timeSlot', 'durationMinutes', 'totalPrice', 'currency', 'status', 'notes', 'adminNotes', 'createdAt', 'updatedAt']) &&
+        data.bookingRef is string && data.bookingRef.size() >= 4 && data.bookingRef.size() <= 32 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+        isValidEmail(data.customerEmail) &&
+        data.customerPhone is string && data.customerPhone.size() <= 40 &&
+        data.serviceNames is string && data.serviceNames.size() >= 1 && data.serviceNames.size() <= 300 &&
+        data.serviceIds is list && data.serviceIds.size() >= 1 && data.serviceIds.size() <= 10 &&
+        data.staffId is string && data.staffId.size() <= 64 &&
+        data.staffName is string && data.staffName.size() <= 80 &&
+        data.date is string && data.date.size() >= 8 && data.date.size() <= 20 &&
+        data.timeSlot is string && data.timeSlot.size() >= 3 && data.timeSlot.size() <= 20 &&
+        data.durationMinutes is number && data.durationMinutes >= 5 && data.durationMinutes <= 960 &&
+        data.totalPrice is number && data.totalPrice >= 0 && data.totalPrice <= 100000000 &&
+        data.currency in ['USD', 'NGN', 'ZAR', 'GHS', 'KES', 'GBP', 'EUR'] &&
+        data.status in ['pending', 'confirmed', 'completed', 'cancelled'] &&
+        data.notes is string && data.notes.size() <= 500 &&
+        (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidTabsMap(tabs) {
       return tabs is map &&
         tabs.keys().hasAll(['bio', 'main', 'website']) &&
@@ -393,7 +471,7 @@ service cloud.firestore {
         )) &&
         incoming().ownerUid == existing().ownerUid &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['handle', 'published', 'storeEnabled', 'storeTitle', 'storeSubtitle', 'bio', 'updatedAt']) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['handle', 'published', 'storeEnabled', 'bookingEnabled', 'storeTitle', 'storeSubtitle', 'bio', 'updatedAt']) &&
         getAfter(/databases/$(database)/documents/handles/$(incoming().handle)).data.ownerUid == userId;
 
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -449,28 +527,104 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'customerEmail', 'customerPhone', 'shippingAddress', 'itemTitle', 'quantity', 'unitPrice', 'deliveryFee', 'totalAmount', 'currency', 'checkoutType', 'paymentMethod', 'paymentReference', 'paymentStatus', 'orderStatus', 'notes', 'adminNotes', 'updatedAt']);
       }
 
-      // Per-user Public Payment Settings (`payments` doc, no secrets)
+      // Per-user Public Settings (`payments` and `booking` docs, no secrets)
       match /settings/{docId} {
-        allow get: if isValidId(userId) && isValidId(docId) && docId == 'payments';
+        allow get: if isValidId(userId) && isValidId(docId) && docId in ['payments', 'booking'];
         allow list: if false;
 
         allow create: if isValidId(userId) &&
           isValidId(docId) &&
-          docId == 'payments' &&
+          docId in ['payments', 'booking'] &&
           (isOwner(userId) || isAdmin()) &&
-          isValidPaymentSettings(incoming()) &&
+          ((docId == 'payments' && isValidPaymentSettings(incoming())) ||
+           (docId == 'booking' && isValidBookingProfile(incoming()))) &&
           incoming().updatedAt == request.time &&
           exists(/databases/$(database)/documents/userPages/$(userId));
 
         allow update: if isValidId(userId) &&
           isValidId(docId) &&
-          docId == 'payments' &&
+          docId in ['payments', 'booking'] &&
           (isOwner(userId) || isAdmin()) &&
-          isValidPaymentSettings(incoming()) &&
-          incoming().updatedAt == request.time &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['currency', 'codFee', 'methods', 'updatedAt', 'updatedBy']);
+          ((docId == 'payments' && isValidPaymentSettings(incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['currency', 'codFee', 'methods', 'updatedAt', 'updatedBy'])) ||
+           (docId == 'booking' && isValidBookingProfile(incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['venueName', 'tagline', 'address', 'city', 'phone', 'currency', 'rating', 'reviewCount', 'policy', 'depositNote', 'galleryUrls', 'hours', 'updatedAt', 'updatedBy']))) &&
+          incoming().updatedAt == request.time;
 
         allow delete: if false;
+      }
+
+      // Per-user Bookable Services Catalog: public read, owner/admin CRUD
+      match /bookingServices/{serviceId} {
+        allow get: if isValidId(userId) && isValidId(serviceId);
+        allow list: if isValidId(userId);
+
+        allow create: if isValidId(userId) &&
+          isValidId(serviceId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidBookingService(incoming(), serviceId) &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/userPages/$(userId));
+
+        allow update: if isValidId(userId) &&
+          isValidId(serviceId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidBookingService(incoming(), serviceId) &&
+          incoming().id == existing().id &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'description', 'durationMinutes', 'price', 'featured', 'active', 'updatedAt', 'updatedBy']);
+
+        allow delete: if isValidId(userId) && isValidId(serviceId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Per-user Bookable Staff Roster: public read, owner/admin CRUD
+      match /bookingStaff/{staffId} {
+        allow get: if isValidId(userId) && isValidId(staffId);
+        allow list: if isValidId(userId);
+
+        allow create: if isValidId(userId) &&
+          isValidId(staffId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidBookingStaff(incoming(), staffId) &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/userPages/$(userId));
+
+        allow update: if isValidId(userId) &&
+          isValidId(staffId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidBookingStaff(incoming(), staffId) &&
+          incoming().id == existing().id &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'avatarUrl', 'rating', 'active', 'updatedAt', 'updatedBy']);
+
+        allow delete: if isValidId(userId) && isValidId(staffId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Per-user Appointments (PII isolated strictly to owning creator & verified admins)
+      match /appointments/{appointmentId} {
+        allow get, delete: if isValidId(userId) && isValidId(appointmentId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+        allow create: if isValidId(userId) &&
+          isValidId(appointmentId) &&
+          isValidAppointment(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/userPages/$(userId)) && (
+            isOwner(userId) || isAdmin() || (
+              incoming().status == 'pending' &&
+              !('adminNotes' in incoming())
+            )
+          );
+
+        allow update: if isValidId(userId) &&
+          isValidId(appointmentId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidAppointment(incoming()) &&
+          incoming().bookingRef == existing().bookingRef &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'customerEmail', 'customerPhone', 'serviceNames', 'serviceIds', 'staffId', 'staffName', 'date', 'timeSlot', 'durationMinutes', 'totalPrice', 'currency', 'status', 'notes', 'adminNotes', 'updatedAt']);
       }
     }
 

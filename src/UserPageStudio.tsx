@@ -10,6 +10,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Calendar,
   Check,
   CheckCircle,
   Copy,
@@ -73,6 +74,7 @@ import AvatarCropModal, {
 import AdminStorefrontSection from './AdminStorefrontSection';
 import AdminOrdersView from './AdminOrdersView';
 import AdminQRCodeSection from './AdminQRCodeSection';
+import BackOfficeBookingsSection from './BackOfficeBookingsSection';
 import { BioHubWordmark } from './BioHubLogo';
 import {
   PUBLIC_HANDLE_DOMAIN,
@@ -89,6 +91,7 @@ export type BackOfficeTab =
   | 'overview'
   | 'page'
   | 'storefront'
+  | 'bookings'
   | 'orders'
   | 'qrcode'
   | 'account';
@@ -146,6 +149,7 @@ export default function UserPageStudio({
   const [handleInput, setHandleInput] = useState(normalizeHandle(initialHandle));
   const [published, setPublished] = useState(true);
   const [storeEnabled, setStoreEnabled] = useState(false);
+  const [bookingEnabled, setBookingEnabled] = useState(false);
   const [storeTitle, setStoreTitle] = useState('Shop');
   const [storeSubtitle, setStoreSubtitle] = useState('');
   const [bio, setBio] = useState<SiteConfig['bio']>(() =>
@@ -231,6 +235,7 @@ export default function UserPageStudio({
           setHandleInput(h);
           setPublished(data.published !== false);
           setStoreEnabled(Boolean(data.storeEnabled));
+          setBookingEnabled(Boolean(data.bookingEnabled));
           setStoreTitle(
             typeof data.storeTitle === 'string' && data.storeTitle.trim() ? data.storeTitle : 'Shop'
           );
@@ -322,6 +327,7 @@ export default function UserPageStudio({
         previousHandle: savedHandle,
         published,
         storeEnabled,
+        bookingEnabled,
         storeTitle,
         storeSubtitle,
         bio
@@ -343,6 +349,40 @@ export default function UserPageStudio({
       setStatusMsg({
         type: 'err',
         text: err instanceof Error ? err.message : 'Could not save your LynK page.'
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleBookingEnabled = async (next: boolean) => {
+    setBookingEnabled(next);
+    if (!savedHandle || !user.emailVerified) return;
+    setSaving(true);
+    try {
+      await saveUserPageWithHandle({
+        uid: user.uid,
+        displayName: bio.displayName || user.displayName || savedHandle,
+        nextHandle: savedHandle,
+        previousHandle: savedHandle,
+        published,
+        storeEnabled,
+        bookingEnabled: next,
+        storeTitle,
+        storeSubtitle,
+        bio
+      });
+      setStatusMsg({
+        type: 'ok',
+        text: next
+          ? `Booking page enabled on ${getPreviewHandleLabel(savedHandle)}.`
+          : 'Booking tab hidden from your public page.'
+      });
+    } catch (err) {
+      setBookingEnabled(!next);
+      setStatusMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Could not update booking visibility.'
       });
     } finally {
       setSaving(false);
@@ -655,6 +695,7 @@ export default function UserPageStudio({
         { id: 'overview', label: 'Overview', icon: LayoutDashboard },
         { id: 'page', label: 'Page & Handle', icon: Link2 },
         { id: 'storefront', label: 'Storefront', icon: Store },
+        { id: 'bookings', label: 'Bookings', icon: Calendar },
         { id: 'orders', label: 'Orders & Payments', icon: Package },
         { id: 'qrcode', label: 'QR Code', icon: QrCode }
       ]
@@ -1282,6 +1323,20 @@ export default function UserPageStudio({
                   ownerUid={user.uid}
                 />
               </div>
+            )
+          ) : studioTab === 'bookings' ? (
+            !savedHandle ? (
+              renderNeedHandleCard('your online appointment booking system')
+            ) : (
+              <BackOfficeBookingsSection
+                ownerUid={user.uid}
+                actorUid={user.uid}
+                savedHandle={savedHandle}
+                bookingEnabled={bookingEnabled}
+                savingToggle={saving}
+                onToggleBookingEnabled={next => void handleToggleBookingEnabled(next)}
+                onPreviewLivePage={() => onOpenLiveHandle(savedHandle)}
+              />
             )
           ) : studioTab === 'orders' ? (
             !savedHandle ? (
