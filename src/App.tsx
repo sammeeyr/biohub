@@ -36,7 +36,12 @@ import BioCardRenderer from './BioCardRenderer';
 import PublicUserPage from './PublicUserPage';
 import UserPageStudio from './UserPageStudio';
 import BookingExperience from './BookingExperience';
-import { parseHandleFromPathname } from './handleUtils';
+import { normalizeHandle, parseHandleFromPathname } from './handleUtils';
+import {
+  clearPendingRegistration,
+  loadPendingRegistration,
+  savePendingRegistration
+} from './onboardingUtils';
 import LynkSalesPage from './LynkSalesPage';
 import CheckoutModal, { CheckoutItemPayload } from './CheckoutModal';
 import { parsePriceNumber } from './orderTypes';
@@ -273,7 +278,9 @@ export default function App() {
   const [authView, setAuthView] = useState<AuthMode | null>(
     initialRoute.kind === 'auth' ? initialRoute.mode : null
   );
-  const [claimedHandle, setClaimedHandle] = useState<string>('');
+  const [claimedHandle, setClaimedHandle] = useState<string>(
+    () => loadPendingRegistration()?.handle || ''
+  );
   // Admin Panel state (/admin)
   const [adminOpen, setAdminOpen] = useState(initialRoute.kind === 'admin');
   // Super Admin Control Panel state (/superadmin)
@@ -628,6 +635,15 @@ export default function App() {
               isPaidUser={false}
               userPlan="free"
               claimedHandle={claimedHandle}
+              onAuthComplete={({ handle }) => {
+                if (handle) {
+                  setClaimedHandle(handle);
+                  savePendingRegistration({ handle });
+                }
+                setUser(auth.currentUser);
+                setUserVersion(v => v + 1);
+                openMyPage();
+              }}
               onOpenMyPage={openMyPage}
               onBack={closeOverlay}
               onNavigateTab={tab => openTabView(tab)}
@@ -655,6 +671,8 @@ export default function App() {
             setUserVersion(v => v + 1);
           }}
           onSignedOut={() => {
+            clearPendingRegistration();
+            setClaimedHandle('');
             setUser(null);
             closeOverlay();
           }}
@@ -673,7 +691,9 @@ export default function App() {
           currentUserUid={user?.uid ?? null}
           socialIcons={sharedSocialIcons}
           onClaimHandle={h => {
-            setClaimedHandle(h);
+            const clean = normalizeHandle(h);
+            setClaimedHandle(clean);
+            if (clean) savePendingRegistration({ handle: clean });
             if (user) {
               openMyPage();
             } else {
@@ -749,15 +769,22 @@ export default function App() {
           isPaidUser={isPaidUser}
           isAdmin={isAdmin}
           onClaimHandle={handle => {
-            setClaimedHandle(handle);
-            if (user && !handle) {
+            const clean = normalizeHandle(handle);
+            setClaimedHandle(clean);
+            if (clean) {
+              savePendingRegistration({ handle: clean });
+            }
+            if (user) {
               openMyPage();
             } else {
-              openAuth(user ? 'login' : 'signup');
+              openAuth('signup');
             }
           }}
           onOpenAuth={mode => {
-            setClaimedHandle('');
+            if (mode === 'login') {
+              setClaimedHandle('');
+              clearPendingRegistration();
+            }
             openAuth(mode);
           }}
           onOpenBackOffice={openMyPage}
@@ -876,6 +903,15 @@ export default function App() {
             isPaidUser={isPaidUser}
             userPlan={userPlan}
             claimedHandle={claimedHandle}
+            onAuthComplete={({ handle }) => {
+              if (handle) {
+                setClaimedHandle(handle);
+                savePendingRegistration({ handle });
+              }
+              setUser(auth.currentUser);
+              setUserVersion(v => v + 1);
+              openMyPage();
+            }}
             onOpenMyPage={openMyPage}
             onOpenAdmin={openAdmin}
             onOpenSuperAdmin={openSuperAdmin}

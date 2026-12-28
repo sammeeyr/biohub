@@ -23,6 +23,7 @@ import {
 import {
   User,
   createUserWithEmailAndPassword,
+  getAdditionalUserInfo,
   reload,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -49,6 +50,13 @@ import {
   USER_CONSTRAINTS
 } from './firebase';
 import { BioHubWordmark } from './BioHubLogo';
+import { PUBLIC_HANDLE_DOMAIN, normalizeHandle } from './handleUtils';
+import {
+  clearPendingRegistration,
+  loadPendingRegistration,
+  savePendingRegistration,
+  saveUserOnboardingState
+} from './onboardingUtils';
 
 export type AuthMode = 'login' | 'signup' | 'reset';
 
@@ -60,6 +68,7 @@ interface AuthViewProps {
   isPaidUser?: boolean;
   userPlan?: 'free' | 'pro';
   claimedHandle?: string;
+  onAuthComplete?: (info: { isNewUser: boolean; handle: string; displayName: string }) => void;
   onOpenMyPage?: () => void;
   onOpenAdmin?: () => void;
   onOpenSuperAdmin?: () => void;
@@ -172,10 +181,14 @@ async function ensureUserProfileDoc(currentUser: User): Promise<string> {
     handleFirestoreError(err, OperationType.GET, path);
   }
 
+  const pendingDraft = loadPendingRegistration();
   const providerId = currentUser.providerData[0]?.providerId;
   const authProvider: 'google' | 'password' =
     providerId === 'google.com' ? 'google' : 'password';
-  const cleanName = sanitizeDisplayName(currentUser.displayName || '', currentUser.email);
+  const cleanName = sanitizeDisplayName(
+    currentUser.displayName || pendingDraft?.fullName || '',
+    currentUser.email
+  );
   const cleanEmail = currentUser.email.trim().slice(0, USER_CONSTRAINTS.emailMax);
 
   try {
@@ -203,15 +216,21 @@ export default function AuthView({
   isPaidUser = false,
   userPlan = 'free',
   claimedHandle = '',
+  onAuthComplete,
   onOpenMyPage,
   onOpenAdmin,
   onOpenSuperAdmin,
   onBack,
   onNavigateTab
 }: AuthViewProps) {
+  const initialDraft = loadPendingRegistration();
   const [mode, setMode] = useState<AuthMode>(initialMode);
-  const [fullName, setFullName] = useState(claimedHandle || '');
-  const [email, setEmail] = useState('');
+  // Keep Full Name separate from the user's claimed username handle
+  const [fullName, setFullName] = useState(initialDraft?.fullName || '');
+  const [desiredHandle, setDesiredHandle] = useState(
+    normalizeHandle(claimedHandle || initialDraft?.handle || '')
+  );
+  const [email, setEmail] = useState(initialDraft?.email || '');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -236,8 +255,17 @@ export default function AuthView({
   }, [initialMode]);
 
   useEffect(() => {
+    const cleanProp = normalizeHandle(claimedHandle);
+    if (cleanProp) {
+      setDesiredHandle(cleanProp);
+      savePendingRegistration({ handle: cleanProp });
+    }
+  }, [claimedHandle]);
+
+  useEffect(() => {
     if (!authReady || !user) return;
-    setProfileName(user.displayName || user.email?.split('@')[0] || '');
+    const draft = loadPendingRegistration();
+    setProfileName(user.displayName || draft?.fullName || user.email?.split('@')[0] || '');
     if (user.emailVerified) {
       void ensureUserProfileDoc(user)
         .then(name => setProfileName(name))
@@ -251,15 +279,38 @@ export default function AuthView({
     setErrorMsg(null);
     setInfoMsg(null);
     setSubmitting(true);
+    const effectiveHandle = normalizeHandle(
+      desiredHandle || claimedHandle || loadPendingRegistration()?.handle || ''
+    );
+    const draftName = fullName.trim().slice(0, USER_CONSTRAINTS.displayNameMax);
+    if (effectiveHandle || draftName) {
+      savePendingRegistration({
+        handle: effectiveHandle,
+        fullName: draftName || undefined
+      });
+    }
+
     let signedInUser: User | null = null;
+    let isNewUser = false;
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       signedInUser = cred.user;
+      isNewUser = Boolean(getAdditionalUserInfo(cred)?.isNewUser);
     } catch (err) {
       console.error('Google Sign-In failed:', err);
       setErrorMsg(getFriendlyAuthError(err));
       setSubmitting(false);
       return;
+    }
+
+    const resolvedName =
+      signedInUser.displayName?.trim() || draftName || signedInUser.email?.split('@')[0] || '';
+    if (signedInUser && (effectiveHandle || isNewUser)) {
+      saveUserOnboardingState(signedInUser.uid, {
+        fullName: resolvedName,
+        handle: effectiveHandle || undefined,
+        wizardDismissed: false
+      });
     }
 
     // Separate post-auth Firestore profile sync so database errors never masquerade as sign-in failures
@@ -274,6 +325,13 @@ export default function AuthView({
       }
     }
     setSubmitting(false);
+    if (onAuthComplete) {
+      onAuthComplete({
+        isNewUser,
+        handle: effectiveHandle,
+        displayName: resolvedName
+      });
+    }
   };
 
   const handleEmailAuth = async (e: React.FormEvent) => {
@@ -316,15 +374,52 @@ export default function AuthView({
       return;
     }
 
+    const cleanTargetHandle = normalizeHandle(
+      desiredHandle || claimedHandle || loadPendingRegistration()?.handle || ''
+    );
+
+    if (mode === 'signup') {
+      savePendingRegistration({
+        fullName: trimmedName,
+        email: trimmedEmail,
+        handle: cleanTargetHandle
+      });
+    }
+
     setSubmitting(true);
     try {
       if (mode === 'signup') {
         const cred = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
         await updateProfile(cred.user, { displayName: trimmedName });
-        await sendEmailVerification(cred.user);
-        setInfoMsg('Account created. Check your email to verify your address before saving profile updates.');
+        saveUserOnboardingState(cred.user.uid, {
+          fullName: trimmedName,
+          handle: cleanTargetHandle || undefined,
+          wizardStep: 0,
+          wizardDismissed: false
+        });
+        await sendEmailVerification(cred.user).catch(() => {
+          // User can also resend inside the Back Office / Setup Wizard
+        });
+        setInfoMsg(
+          'Account created! Verify your email to publish your page — your details are preserved.'
+        );
+        if (onAuthComplete) {
+          onAuthComplete({
+            isNewUser: true,
+            handle: cleanTargetHandle,
+            displayName: trimmedName
+          });
+        }
       } else {
         const cred = await signInWithEmailAndPassword(auth, trimmedEmail, password);
+        const resolvedName =
+          cred.user.displayName?.trim() || loadPendingRegistration()?.fullName || '';
+        if (cleanTargetHandle) {
+          saveUserOnboardingState(cred.user.uid, {
+            fullName: resolvedName || undefined,
+            handle: cleanTargetHandle
+          });
+        }
         if (cred.user.emailVerified) {
           try {
             await ensureUserProfileDoc(cred.user);
@@ -332,6 +427,13 @@ export default function AuthView({
             console.error('Signed in, but profile sync failed:', profileErr);
             setInfoMsg('Signed in! Your profile record is still syncing.');
           }
+        }
+        if (onAuthComplete) {
+          onAuthComplete({
+            isNewUser: false,
+            handle: cleanTargetHandle,
+            displayName: resolvedName
+          });
         }
       }
     } catch (err) {
@@ -447,6 +549,7 @@ export default function AuthView({
 
   const handleSignOut = async () => {
     setErrorMsg(null);
+    clearPendingRegistration();
     await signOut(auth);
     setPassword('');
     setConfirmPassword('');
@@ -776,24 +879,58 @@ export default function AuthView({
 
               <form onSubmit={handleEmailAuth} className="space-y-3.5">
                 {mode === 'signup' && (
-                  <div>
-                    <label className="block text-xs font-semibold text-[#b8b8c2] mb-1.5">
-                      Full Name
-                    </label>
-                    <div className="relative">
-                      <UserIcon className="w-4 h-4 text-[#7d7d8a] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        required
-                        autoComplete="name"
-                        maxLength={USER_CONSTRAINTS.displayNameMax}
-                        value={fullName}
-                        onChange={e => setFullName(e.target.value)}
-                        placeholder="Samuel Emmanuel"
-                        className="w-full pl-10 pr-4 py-3 rounded-xl bg-[#060608] border border-white/[0.1] focus:border-[#ff1717] focus:outline-none text-sm text-white placeholder:text-[#666673]"
-                      />
+                  <>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#b8b8c2] mb-1.5">
+                        Full Name
+                      </label>
+                      <div className="relative">
+                        <UserIcon className="w-4 h-4 text-[#7d7d8a] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          required
+                          autoComplete="name"
+                          maxLength={USER_CONSTRAINTS.displayNameMax}
+                          value={fullName}
+                          onChange={e => {
+                            const next = e.target.value;
+                            setFullName(next);
+                            savePendingRegistration({ fullName: next });
+                          }}
+                          placeholder="Your full name or brand"
+                          className="w-full pl-10 pr-4 py-3 rounded-xl bg-[#060608] border border-white/[0.1] focus:border-[#ff1717] focus:outline-none text-sm text-white placeholder:text-[#666673]"
+                        />
+                      </div>
                     </div>
-                  </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#b8b8c2] mb-1.5">
+                        Your LynK handle <span className="font-normal text-[#7d7d8a]">(optional)</span>
+                      </label>
+                      <div className="flex items-center rounded-xl bg-[#060608] border border-white/[0.1] focus-within:border-[#ff1717] overflow-hidden">
+                        <span className="pl-3.5 pr-1 text-xs text-[#8a8a96] select-none whitespace-nowrap">
+                          {PUBLIC_HANDLE_DOMAIN}/
+                        </span>
+                        <input
+                          type="text"
+                          maxLength={30}
+                          value={desiredHandle}
+                          onChange={e => {
+                            const next = normalizeHandle(e.target.value);
+                            setDesiredHandle(next);
+                            savePendingRegistration({ handle: next });
+                          }}
+                          placeholder="yourname"
+                          className="flex-1 py-3 pr-3.5 bg-transparent text-sm text-white font-medium focus:outline-none placeholder:text-[#666673]"
+                        />
+                      </div>
+                      {desiredHandle && (
+                        <p className="mt-1 text-[11px] text-[#9a9aa6]">
+                          We&apos;ll carry <span className="text-white">{PUBLIC_HANDLE_DOMAIN}/{desiredHandle}</span> straight into your setup wizard.
+                        </p>
+                      )}
+                    </div>
+                  </>
                 )}
 
                 <div>
@@ -808,7 +945,13 @@ export default function AuthView({
                       autoComplete="email"
                       maxLength={USER_CONSTRAINTS.emailMax}
                       value={email}
-                      onChange={e => setEmail(e.target.value)}
+                      onChange={e => {
+                        const next = e.target.value;
+                        setEmail(next);
+                        if (mode === 'signup') {
+                          savePendingRegistration({ email: next });
+                        }
+                      }}
                       placeholder="you@example.com"
                       className="w-full pl-10 pr-4 py-3 rounded-xl bg-[#060608] border border-white/[0.1] focus:border-[#ff1717] focus:outline-none text-sm text-white placeholder:text-[#666673]"
                     />

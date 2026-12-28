@@ -96,6 +96,17 @@ import {
   normalizeHandle,
   saveUserPageWithHandle
 } from './handleUtils';
+import OnboardingWizard, { WizardStep } from './OnboardingWizard';
+import {
+  GOAL_OPTIONS,
+  OnboardingGoalId,
+  applyCleanTemplateToBio,
+  clearPendingRegistration,
+  getGoalOption,
+  loadPendingRegistration,
+  loadUserOnboardingState,
+  saveUserOnboardingState
+} from './onboardingUtils';
 
 export type BackOfficeTab =
   | 'overview'
@@ -156,16 +167,37 @@ export default function UserPageStudio({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [savedHandle, setSavedHandle] = useState('');
-  const [handleInput, setHandleInput] = useState(normalizeHandle(initialHandle));
+  const [handleInput, setHandleInput] = useState(
+    () =>
+      normalizeHandle(
+        initialHandle ||
+          loadUserOnboardingState(user.uid)?.handle ||
+          loadPendingRegistration()?.handle ||
+          ''
+      )
+  );
   const [published, setPublished] = useState(true);
   const [storeEnabled, setStoreEnabled] = useState(false);
   const [bookingEnabled, setBookingEnabled] = useState(false);
   const [storeTitle, setStoreTitle] = useState('Shop');
   const [storeSubtitle, setStoreSubtitle] = useState('');
-  const [bio, setBio] = useState<SiteConfig['bio']>(() =>
-    buildDefaultUserBio(user.displayName || '', normalizeHandle(initialHandle))
-  );
+  const [bio, setBio] = useState<SiteConfig['bio']>(() => {
+    const uState = loadUserOnboardingState(user.uid);
+    const pending = loadPendingRegistration();
+    const fallbackName =
+      user.displayName?.trim() || uState?.fullName?.trim() || pending?.fullName?.trim() || '';
+    const fallbackHandle = normalizeHandle(initialHandle || uState?.handle || pending?.handle || '');
+    return buildDefaultUserBio(fallbackName, fallbackHandle);
+  });
   const [templateFilter, setTemplateFilter] = useState<'all' | HubCategory>('all');
+  const [selectedGoal, setSelectedGoal] = useState<OnboardingGoalId>(
+    () => loadUserOnboardingState(user.uid)?.goal || loadPendingRegistration()?.goal || 'creator'
+  );
+  const [wizardStep, setWizardStep] = useState<WizardStep>(() => {
+    const saved = loadUserOnboardingState(user.uid)?.wizardStep ?? 0;
+    return Math.min(3, Math.max(0, saved)) as WizardStep;
+  });
+  const [wizardOpen, setWizardOpen] = useState(false);
 
   // Overview summary counts (bounded one-time reads, never real-time loops)
   const [productCount, setProductCount] = useState<number>(0);
@@ -221,7 +253,7 @@ export default function UserPageStudio({
     return () => window.removeEventListener('keydown', onKey);
   }, [mobileMenuOpen]);
 
-  // Load existing user page + handle if already created
+  // Load existing user page + handle if already created; preserve registration info for new users
   useEffect(() => {
     let active = true;
     const load = async () => {
@@ -232,11 +264,30 @@ export default function UserPageStudio({
         ]);
         if (!active) return;
 
-        const uData = uSnap && uSnap.exists() ? (uSnap.data() as { handle?: unknown; photoUrl?: unknown }) : null;
-        if (uData && typeof uData.photoUrl === 'string' && uData.photoUrl.trim()) {
-          setAcctPhotoUrl(uData.photoUrl);
-        } else if (user.photoURL) {
-          setAcctPhotoUrl(user.photoURL);
+        const uData =
+          uSnap && uSnap.exists()
+            ? (uSnap.data() as { handle?: unknown; photoUrl?: unknown; displayName?: unknown })
+            : null;
+        const uState = loadUserOnboardingState(user.uid);
+        const pending = loadPendingRegistration();
+
+        const resolvedPhoto =
+          (uData && typeof uData.photoUrl === 'string' && uData.photoUrl.trim()) ||
+          user.photoURL ||
+          '';
+        if (resolvedPhoto) {
+          setAcctPhotoUrl(resolvedPhoto);
+        }
+
+        const resolvedName =
+          user.displayName?.trim() ||
+          (uData && typeof uData.displayName === 'string' ? uData.displayName.trim() : '') ||
+          uState?.fullName?.trim() ||
+          pending?.fullName?.trim() ||
+          '';
+
+        if (resolvedName && !acctDisplayName.trim()) {
+          setAcctDisplayName(resolvedName);
         }
 
         if (pageSnap.exists()) {
@@ -251,17 +302,56 @@ export default function UserPageStudio({
             typeof data.storeTitle === 'string' && data.storeTitle.trim() ? data.storeTitle : 'Shop'
           );
           setStoreSubtitle(typeof data.storeSubtitle === 'string' ? data.storeSubtitle : '');
-          setBio(mergeUserBio(data.bio as Partial<SiteConfig['bio']>, user.displayName || h));
+          setBio(mergeUserBio(data.bio as Partial<SiteConfig['bio']>, resolvedName || h));
+          setWizardOpen(false);
         } else {
-          const uHandle =
-            uData && typeof uData.handle === 'string'
-              ? normalizeHandle(uData.handle)
-              : normalizeHandle(initialHandle);
-          if (uHandle) setHandleInput(uHandle);
-          setBio(buildDefaultUserBio(user.displayName || '', uHandle));
+          const targetHandle = normalizeHandle(
+            (uData && typeof uData.handle === 'string' ? uData.handle : '') ||
+              uState?.handle ||
+              pending?.handle ||
+              initialHandle
+          );
+          if (targetHandle) setHandleInput(targetHandle);
+
+          const targetGoal: OnboardingGoalId = uState?.goal || pending?.goal || 'creator';
+          setSelectedGoal(targetGoal);
+          const goalOpt = getGoalOption(targetGoal) || GOAL_OPTIONS[1];
+
+          const nextStore =
+            uState?.storeEnabled !== undefined ? uState.storeEnabled : goalOpt.suggestStore;
+          const nextBooking =
+            uState?.bookingEnabled !== undefined ? uState.bookingEnabled : goalOpt.suggestBooking;
+          setStoreEnabled(nextStore);
+          setBookingEnabled(nextBooking);
+
+          const baseBio = buildDefaultUserBio(resolvedName, targetHandle);
+          const preferredTemplate = uState?.templateId || pending?.templateId || goalOpt.defaultTemplateId;
+          const hydratedBio = applyCleanTemplateToBio(
+            {
+              ...baseBio,
+              displayName: resolvedName || baseBio.displayName,
+              avatarUrl: resolvedPhoto && isSafeAvatarUrl(resolvedPhoto) ? resolvedPhoto : '',
+              roles: uState?.roles ?? pending?.roles ?? baseBio.roles,
+              tagline: uState?.tagline ?? pending?.tagline ?? baseBio.tagline,
+              whatsappUrl: uState?.whatsappUrl ?? pending?.whatsappUrl ?? ''
+            },
+            preferredTemplate,
+            {
+              goalId: targetGoal,
+              replaceStarterCopy: !(uState?.roles || pending?.roles || uState?.tagline || pending?.tagline),
+              replaceStarterLinks: true,
+              organicPaletteId: goalOpt.defaultOrganicPalette,
+              forceCleanBanner: true
+            }
+          );
+          setBio(hydratedBio);
+
+          const savedStep = uState?.wizardStep ?? 0;
+          setWizardStep(Math.min(3, Math.max(0, savedStep)) as WizardStep);
+          setWizardOpen(!uState?.wizardDismissed);
         }
       } catch {
-        // Keep defaults
+        // Keep clean defaults
       } finally {
         if (active) setLoading(false);
       }
@@ -270,7 +360,7 @@ export default function UserPageStudio({
     return () => {
       active = false;
     };
-  }, [user.uid, user.displayName, user.emailVerified, initialHandle]);
+  }, [user.uid, user.displayName, user.emailVerified, user.photoURL, initialHandle]);
 
   // Load bounded overview stats once handle exists & user email is verified
   useEffect(() => {
@@ -319,15 +409,14 @@ export default function UserPageStudio({
     return () => window.clearTimeout(timer);
   }, [handleInput, user.uid]);
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const persistPage = async (): Promise<boolean> => {
     setStatusMsg(null);
     if (!user.emailVerified) {
       setStatusMsg({
         type: 'err',
         text: 'Please verify your email address before claiming your LynK handle.'
       });
-      return;
+      return false;
     }
     setSaving(true);
     try {
@@ -346,6 +435,12 @@ export default function UserPageStudio({
       setSavedHandle(result.handle);
       setHandleInput(result.handle);
       setBio(result.bio);
+      clearPendingRegistration();
+      saveUserOnboardingState(user.uid, {
+        handle: result.handle,
+        fullName: bio.displayName || user.displayName || undefined,
+        wizardDismissed: true
+      });
       setAvailability({
         status: 'yours',
         message: `You own ${getPreviewHandleLabel(result.handle)}.`
@@ -356,14 +451,21 @@ export default function UserPageStudio({
           ? `Live! Share ${getLiveHandleUrl(result.handle)} anywhere.`
           : 'Saved as draft. Toggle Published when ready to go live.'
       });
+      return true;
     } catch (err) {
       setStatusMsg({
         type: 'err',
         text: err instanceof Error ? err.message : 'Could not save your LynK page.'
       });
+      return false;
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await persistPage();
   };
 
   const handleToggleBookingEnabled = async (next: boolean) => {
@@ -432,6 +534,30 @@ export default function UserPageStudio({
       await user.getIdToken(true);
       onUserUpdated?.();
       if (auth.currentUser?.emailVerified) {
+        const verifiedUser = auth.currentUser;
+        const userRef = doc(db, 'users', verifiedUser.uid);
+        const existingSnap = await getDoc(userRef);
+        if (!existingSnap.exists() && verifiedUser.email) {
+          const providerId = verifiedUser.providerData[0]?.providerId;
+          const cleanName = (
+            bio.displayName ||
+            verifiedUser.displayName ||
+            loadPendingRegistration()?.fullName ||
+            verifiedUser.email.split('@')[0] ||
+            'Member'
+          )
+            .trim()
+            .slice(0, USER_CONSTRAINTS.displayNameMax);
+          await setDoc(userRef, {
+            uid: verifiedUser.uid,
+            displayName: cleanName,
+            email: verifiedUser.email.trim().slice(0, USER_CONSTRAINTS.emailMax),
+            authProvider: providerId === 'google.com' ? 'google' : 'password',
+            plan: 'free',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
+        }
         setVerifyMsg('Email verified! All back office features are unlocked.');
       } else {
         setVerifyMsg('Still waiting on verification. Click the email link, then retry.');
@@ -617,6 +743,7 @@ export default function UserPageStudio({
   };
 
   const handleSignOut = async () => {
+    clearPendingRegistration();
     await signOut(auth);
     if (onSignedOut) onSignedOut();
     else onBack();
@@ -1061,15 +1188,91 @@ export default function UserPageStudio({
               Loading your LynK Back Office…
             </div>
           ) : studioTab === 'overview' ? (
+            !savedHandle && wizardOpen ? (
+              <OnboardingWizard
+                user={user}
+                handleInput={handleInput}
+                onHandleChange={next => {
+                  setHandleInput(next);
+                  saveUserOnboardingState(user.uid, { handle: next });
+                }}
+                availability={availability}
+                savedHandle={savedHandle}
+                published={published}
+                onPublishedChange={setPublished}
+                storeEnabled={storeEnabled}
+                onStoreEnabledChange={next => {
+                  setStoreEnabled(next);
+                  saveUserOnboardingState(user.uid, { storeEnabled: next });
+                }}
+                bookingEnabled={bookingEnabled}
+                onBookingEnabledChange={next => {
+                  setBookingEnabled(next);
+                  saveUserOnboardingState(user.uid, { bookingEnabled: next });
+                }}
+                bio={bio}
+                onBioChange={updater => {
+                  setBio(prev => {
+                    const next = typeof updater === 'function' ? updater(prev) : updater;
+                    saveUserOnboardingState(user.uid, {
+                      fullName: next.displayName,
+                      templateId: next.templateId,
+                      roles: next.roles,
+                      tagline: next.tagline,
+                      whatsappUrl: next.whatsappUrl
+                    });
+                    return next;
+                  });
+                }}
+                selectedGoal={selectedGoal}
+                onGoalChange={next => {
+                  setSelectedGoal(next);
+                  saveUserOnboardingState(user.uid, { goal: next });
+                }}
+                initialStep={wizardStep}
+                onStepChange={next => {
+                  setWizardStep(next);
+                  saveUserOnboardingState(user.uid, { wizardStep: next });
+                }}
+                saving={saving}
+                statusMsg={statusMsg}
+                onPublish={persistPage}
+                onSkip={() => {
+                  setWizardOpen(false);
+                  saveUserOnboardingState(user.uid, { wizardDismissed: true });
+                }}
+                onPickAvatarFile={() => bioAvatarFileRef.current?.click()}
+                onCropExistingAvatar={() => {
+                  if (bio.avatarUrl) {
+                    setCropState({ open: true, source: bio.avatarUrl, target: 'bio' });
+                  }
+                }}
+                onResendVerification={handleResendVerification}
+                onRefreshVerification={handleRefreshVerification}
+                checkingVerify={checkingVerify}
+                verifyMsg={verifyMsg}
+                verifyError={verifyError}
+                socialIcons={socialIcons}
+                onOpenLiveHandle={onOpenLiveHandle}
+                onNavigateBackOfficeTab={target => {
+                  setWizardOpen(false);
+                  selectTab(target);
+                }}
+              />
+            ) : (
             <div className="space-y-6">
               {/* Welcome & Share Bar */}
               <div className="rounded-2xl bg-[#0e0e14] border border-white/[0.08] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <h2 className="font-['Bricolage_Grotesque',sans-serif] text-xl font-bold text-white">
-                    Welcome back, {bio.displayName || user.displayName || user.email?.split('@')[0] || 'Creator'}
+                    {savedHandle
+                      ? `Welcome back, ${bio.displayName || user.displayName || user.email?.split('@')[0] || 'Creator'}`
+                      : `Welcome, ${bio.displayName || user.displayName || user.email?.split('@')[0] || 'Creator'} — let's launch your page`}
                   </h2>
                   <p className="text-xs sm:text-sm text-[#9a9aa6]">
-                    Manage your LynK page, storefront, orders, QR code, and account settings in one place.
+                    {savedHandle
+                      ? 'Manage your LynK page, storefront, bookings, orders, QR code, and account settings in one place.'
+                      : 'Start with a clean slate. Use the guided setup wizard, pick a template, or jump right into any quick action below.'}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2 shrink-0">
@@ -1093,14 +1296,27 @@ export default function UserPageStudio({
                       </button>
                     </>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => selectTab('page')}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#ff1717] hover:bg-[#e01212] text-xs font-semibold text-white cursor-pointer"
-                    >
-                      <Link2 className="w-3.5 h-3.5" />
-                      <span>Claim your handle</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          saveUserOnboardingState(user.uid, { wizardDismissed: false });
+                          setWizardOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#ff1717] hover:bg-[#e01212] text-xs font-semibold text-white cursor-pointer"
+                      >
+                        <CheckCircle className="w-3.5 h-3.5" />
+                        <span>Launch setup wizard</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => selectTab('page')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-white cursor-pointer"
+                      >
+                        <Link2 className="w-3.5 h-3.5" />
+                        <span>Claim handle manually</span>
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -1113,7 +1329,7 @@ export default function UserPageStudio({
                     {!savedHandle ? 'Unclaimed' : published ? 'Live' : 'Draft'}
                   </div>
                   <div className="text-[11px] text-[#9a9aa6] truncate">
-                    {savedHandle ? `/${savedHandle}` : 'No handle yet'}
+                    {savedHandle ? `/${savedHandle}` : handleInput ? `Draft: /${handleInput}` : 'No handle yet'}
                   </div>
                 </div>
                 <div className="rounded-2xl bg-[#0e0e14] border border-white/[0.08] p-4 space-y-1.5">
@@ -1193,24 +1409,47 @@ export default function UserPageStudio({
                     Quick actions
                   </h3>
                   <div className="grid grid-cols-1 gap-2">
+                    {!savedHandle && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          saveUserOnboardingState(user.uid, { wizardDismissed: false });
+                          setWizardOpen(true);
+                        }}
+                        className="w-full flex items-center gap-3 p-3 rounded-xl bg-[#ff1717]/12 hover:bg-[#ff1717]/18 border border-[#ff1717]/40 text-left transition-colors cursor-pointer"
+                      >
+                        <span className="w-9 h-9 rounded-lg bg-[#ff1717]/20 flex items-center justify-center shrink-0">
+                          <CheckCircle className="w-4 h-4 text-[#ff4d4d]" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-xs font-semibold text-white">
+                            Run guided setup wizard
+                          </span>
+                          <span className="block text-[11px] text-[#d4d4df] truncate">
+                            Claim handle, pick a template &amp; launch in 2 minutes.
+                          </span>
+                        </span>
+                        <ArrowRight className="w-3.5 h-3.5 text-white shrink-0" />
+                      </button>
+                    )}
                     {[
                       {
                         tab: 'page' as BackOfficeTab,
                         icon: Link2,
-                        title: 'Customize Page & Handle',
-                        desc: 'Pick a template, banner, bio, and links.'
+                        title: savedHandle ? 'Customize Page & Handle' : 'Pick a Template & Claim Handle',
+                        desc: 'Browse all 18 clean-slate designs, organic themes, and links.'
+                      },
+                      {
+                        tab: 'bookings' as BackOfficeTab,
+                        icon: Calendar,
+                        title: 'Set Up Online Bookings',
+                        desc: 'Add services, staff, and open hours for client appointments.'
                       },
                       {
                         tab: 'storefront' as BackOfficeTab,
                         icon: ShoppingBag,
                         title: 'Manage Storefront',
-                        desc: 'Add products, images, and COD options.'
-                      },
-                      {
-                        tab: 'orders' as BackOfficeTab,
-                        icon: Package,
-                        title: 'Orders & Payment Gateways',
-                        desc: 'Review orders and configure payouts.'
+                        desc: 'Add products, images, and checkout options.'
                       },
                       {
                         tab: 'qrcode' as BackOfficeTab,
@@ -1252,6 +1491,7 @@ export default function UserPageStudio({
                 </div>
               </div>
             </div>
+            )
           ) : studioTab === 'storefront' ? (
             !savedHandle ? (
               renderNeedHandleCard('your personal storefront catalog')
@@ -1739,7 +1979,12 @@ export default function UserPageStudio({
                           key={tpl.id}
                           type="button"
                           onClick={() =>
-                            setBio(prev => ({ ...prev, templateId: tpl.id as BioTemplateId }))
+                            setBio(prev =>
+                              applyCleanTemplateToBio(prev, tpl.id as BioTemplateId, {
+                                replaceStarterCopy: false,
+                                replaceStarterLinks: false
+                              })
+                            )
                           }
                           className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
                             active
@@ -1999,13 +2244,6 @@ export default function UserPageStudio({
                       </div>
                       <div className="flex-1 space-y-2 min-w-0">
                         <div className="flex flex-wrap gap-2">
-                          <input
-                            ref={bioAvatarFileRef}
-                            type="file"
-                            accept="image/*"
-                            onChange={e => void handleSelectAvatarFile(e, 'bio')}
-                            className="hidden"
-                          />
                           <button
                             type="button"
                             disabled={uploadingAvatar}
@@ -2243,6 +2481,14 @@ export default function UserPageStudio({
           )}
         </main>
       </div>
+
+      <input
+        ref={bioAvatarFileRef}
+        type="file"
+        accept="image/*"
+        onChange={e => void handleSelectAvatarFile(e, 'bio')}
+        className="hidden"
+      />
 
       <AvatarCropModal
         open={cropState.open}
